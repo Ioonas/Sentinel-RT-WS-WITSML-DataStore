@@ -1,5 +1,3 @@
-"use client";
-
 import { ModalDialog } from "@/components/Dialog";
 import { Button } from "@/components/ui";
 import styles from "./Dialog.module.css";

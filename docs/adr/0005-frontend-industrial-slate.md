@@ -1,6 +1,6 @@
 # ADR 0005 — Interfaz administrativa Next.js e Industrial Slate
 
-- Estado: aceptado
+- Estado: aceptado; stack de build reemplazado por el ADR 0009 (Vite, SPA estática)
 - Fecha: 2026-10-31
 - Contexto: spec §7 y §9 (UI de administración)
 

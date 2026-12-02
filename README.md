@@ -78,8 +78,9 @@ APIs y se reintenta con retroceso exponencial.
 
 ### Interfaz administrativa
 
-La UI Next.js (App Router, CSS Modules, tokens Industrial Slate v1.1) se sirve
-aparte y consume la API mediante el rewrite `/admin-api/:path*`:
+La interfaz es una SPA en React 19 + Vite que consume la API administrativa
+`/admin-api/v1`. En desarrollo, Vite reenvía esas rutas a la API; en producción
+se compila a archivos estáticos que sirve nginx (ver ADR 0009).
 
 ```powershell
 cd frontend
@@ -87,11 +88,58 @@ npm install
 npm run dev
 ```
 
-- UI: <http://localhost:3000/admin/login>
+- UI en desarrollo: <http://localhost:3000/admin/login>
 - El backend debe estar en <http://localhost:8000> o definir
-  `SENTINEL_API_URL` antes de arrancar Next.js.
-- En producción: `npm run build` y `npm run start`; publicar UI y API bajo
-  HTTPS para que la cookie `Secure` funcione.
+  `SENTINEL_API_URL` antes de arrancar Vite.
+- Producción: `npm run build` genera `frontend/dist/`. Publicar esa carpeta con
+  nginx y reenviar `/admin-api/` y `/health` a la API (puerto 50100).
+  Publicar UI y API bajo HTTPS para que la cookie `Secure` funcione.
+
+Ejemplo de bloque de nginx (ajustar rutas y certificados):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name sentinel.example.com;
+    # ssl_certificate ...; ssl_certificate_key ...;
+    root /ruta/a/frontend/dist;
+
+    location /admin-api/ {
+        proxy_pass http://127.0.0.1:50100;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+    location = /health {
+        proxy_pass http://127.0.0.1:50100;
+    }
+
+    # Sesión rechazada por el servidor: se borran las cookies y se avisa en el login.
+    location = /admin/session-end {
+        add_header Set-Cookie "sentinel_session=; Path=/; Max-Age=0";
+        add_header Set-Cookie "sentinel_csrf=; Path=/; Max-Age=0";
+        return 302 /admin/login?reason=session_ended;
+    }
+
+    # Pantallas públicas: con sesión activa se pasa al resumen.
+    location ~ ^/admin/(login|recover|reset-password|accept-invitation)(/|$) {
+        if ($cookie_sentinel_session != "") { return 302 /admin/overview; }
+        try_files $uri /index.html;
+    }
+    # Pantallas privadas: sin cookie de sesión se pide inicio de sesión.
+    location ~ ^/admin(/|$) {
+        if ($cookie_sentinel_session = "") { return 302 /admin/login?next=$uri; }
+        try_files $uri /index.html;
+    }
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
 
 Páginas disponibles: resumen, configuración del servidor, cuentas de servicio,
 usuarios administrativos, roles y acceso, objetos WITSML, auditoría y perfil.

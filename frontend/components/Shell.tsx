@@ -1,11 +1,8 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { Link, usePathname, useRouter } from "@/components/navigation";
 import { useEffect, type ReactNode } from "react";
 import { api, ApiError, type SessionView } from "@/lib/api";
 import { can } from "@/lib/permissions";
-import { useApiQuery } from "@/lib/hooks";
+import { useSession } from "@/components/SessionGate";
 import { Button } from "./ui";
 import styles from "./Shell.module.css";
 
@@ -40,19 +37,19 @@ function allowedNav(session: SessionView | null | undefined): NavItem[] {
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const profile = useApiQuery<SessionView>("/profile");
-  const items = allowedNav(profile.data);
+  const session = useSession();
+  const items = allowedNav(session);
   const allowedHrefs = new Set(items.map((item) => item.href));
 
   useEffect(() => {
     // Una ruta que la sesión no puede ver (incluida una escrita a mano en la URL) se lleva
     // a la primera sección permitida. El backend también rechaza la petición.
-    if (!profile.data) return;
+    if (!session) return;
     const isSection = NAV.some((item) => item.href === pathname);
     if (isSection && !allowedHrefs.has(pathname)) {
       router.replace(items[0]?.href ?? "/admin/profile");
     }
-  }, [profile.data, pathname, router]);
+  }, [session, pathname, router]);
 
   async function logout() {
     try {

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import styles from "./Dialog.module.css";
 

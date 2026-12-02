@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useMemo, useState } from "react";
 import { Alert, Input } from "@/components/ui";
 import { type ObjectView } from "@/lib/api";
