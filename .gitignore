@@ -15,11 +15,9 @@ htmlcov/
 .env.local
 *.log
 
-# Node / Next.js
+# Node / Vite
 node_modules/
-.next/
-out/
-next-env.d.ts
+dist/
 .turbo/
 
 # Artefactos de pruebas oficiales

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "./api";
 
@@ -28,7 +26,8 @@ export function useApiQuery<T>(path: string | null) {
       .catch((caught: unknown) => {
         if (cancelled) return;
         if (caught instanceof ApiError && caught.status === 401) {
-          window.location.href = "/admin/login";
+          const next = window.location.pathname + window.location.search;
+          window.location.href = `/admin/login?next=${encodeURIComponent(next)}`;
           return;
         }
         setError(

@@ -77,6 +77,9 @@ describe("criterio 23: acceso y CSRF", () => {
     const page = await context.newPage();
     for (const route of PRIVATE_ROUTES) {
       await page.goto(route);
+      // La interfaz comprueba la sesión con la API antes de mostrar contenido: la
+      // redirección llega tras la respuesta 401, no durante la carga del documento.
+      await page.waitForURL((url) => url.pathname === "/admin/login", { timeout: 10_000 });
       const url = new URL(page.url());
       assert.equal(url.pathname, "/admin/login", `${route} debe redirigir al login`);
       assert.equal(url.searchParams.get("next"), route, `${route} debe conservar next`);
@@ -116,7 +119,7 @@ describe("criterio 30: la interfaz solo habla con la API administrativa", () => 
       assert.ok(!url.pathname.includes("/witsml"), `llamada a /witsml: ${url.href}`);
       assert.ok(
         url.pathname.startsWith("/admin") ||
-          url.pathname.startsWith("/_next/") ||
+          url.pathname.startsWith("/assets/") ||
           url.pathname.startsWith("/admin-api/v1/") ||
           url.pathname.startsWith("/favicon"),
         `ruta no permitida: ${url.href}`,
@@ -128,14 +131,14 @@ describe("criterio 30: la interfaz solo habla con la API administrativa", () => 
 
 describe("criterio 31: tokens visuales definidos una sola vez", () => {
   test("los colores viven en :root de globals.css y las páginas no los escriben", () => {
-    const globals = readFileSync(join(frontendRoot, "app/globals.css"), "utf8");
+    const globals = readFileSync(join(frontendRoot, "src/pages/globals.css"), "utf8");
     const rootBlock = globals.slice(globals.indexOf(":root {"), globals.indexOf("}", globals.indexOf(":root {")));
     assert.equal((globals.match(/--color-bg:/g) ?? []).length, 1, "--color-bg debe definirse una sola vez");
     assert.ok(rootBlock.includes("--color-bg:"), "los tokens de color deben estar en :root");
 
     const colorLiteral = /#[0-9a-fA-F]{3,8}\b|rgba?\(/;
     const offenders = [];
-    for (const file of walk(join(frontendRoot, "app")).concat(walk(join(frontendRoot, "components")))) {
+    for (const file of walk(join(frontendRoot, "src/pages")).concat(walk(join(frontendRoot, "components")))) {
       if (!/\.(css|tsx)$/.test(file) || file.endsWith("globals.css")) continue;
       const text = readFileSync(file, "utf8");
       if (colorLiteral.test(text)) offenders.push(relative(frontendRoot, file));

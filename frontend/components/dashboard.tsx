@@ -1,9 +1,7 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { Button, Input, Select } from "./ui";
 import type { Grant } from "@/lib/api";
-import styles from "@/app/admin/(dashboard)/dashboard.module.css";
+import styles from "@/src/pages/admin/(dashboard)/dashboard.module.css";
 
 const OBJECT_TYPES = ["*", "well", "wellbore", "log", "trajectory"] as const;
 const ACTIONS = ["read", "write", "delete"] as const;

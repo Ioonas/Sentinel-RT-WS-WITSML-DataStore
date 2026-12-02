@@ -1,7 +1,4 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { Link, usePathname, useRouter } from "@/components/navigation";
 import type { ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "./ui";

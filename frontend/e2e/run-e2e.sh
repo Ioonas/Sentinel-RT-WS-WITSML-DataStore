@@ -21,8 +21,8 @@ setsid env SENTINEL_E2E_DSN="$SENTINEL_E2E_DSN" "$PY" -m uvicorn tests.e2e.serve
 BACKEND_PID=$!
 
 cd "$FRONTEND_DIR"
-SENTINEL_API_URL=http://127.0.0.1:8100 npx next build > /tmp/e2e-build.log 2>&1
-SENTINEL_API_URL=http://127.0.0.1:8100 setsid npx next start -p 3100 > /tmp/e2e-front.log 2>&1 &
+SENTINEL_API_URL=http://127.0.0.1:8100 npx vite build > /tmp/e2e-build.log 2>&1
+SENTINEL_API_URL=http://127.0.0.1:8100 setsid npx vite preview --port 3100 --strictPort > /tmp/e2e-front.log 2>&1 &
 FRONT_PID=$!
 for _ in $(seq 1 60); do curl -sf localhost:3100/admin/login >/dev/null && break; sleep 1; done
 
