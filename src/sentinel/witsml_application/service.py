@@ -1514,11 +1514,23 @@ class WitsmlStoreService:
     # ------------------------------------------------------------------
     @staticmethod
     def _require_cascade(principal: Principal, config: ServerConfig) -> None:
-        if not (config.cascaded_delete and principal.can_cascade_delete):
+        """Falla con -414 y un motivo distinto según qué condición no se cumple.
+
+        Primero se revisa la configuración del servidor, porque si no publica
+        ``cascadedDelete`` ninguna cuenta puede borrar en cascada.
+        """
+        prefix = base_message(int(WmlsCode.INSUFFICIENT_RIGHTS))
+        if not config.cascaded_delete:
             raise WitsmlError(
                 WmlsCode.INSUFFICIENT_RIGHTS,
-                f"{base_message(int(WmlsCode.INSUFFICIENT_RIGHTS))} "
-                "cascadedDelete requiere el permiso de borrado en cascada.",
+                f"{prefix} El servidor no publica cascadedDelete "
+                "(configuración del servidor desactivada).",
+            )
+        if not principal.can_cascade_delete:
+            raise WitsmlError(
+                WmlsCode.INSUFFICIENT_RIGHTS,
+                f"{prefix} La cuenta '{principal.name}' no tiene permiso de "
+                "borrado en cascada; se fija al crear la cuenta.",
             )
 
     async def delete_from_store(

@@ -979,6 +979,54 @@ async def test_wmls_cascaded_delete_removes_descendants(
     assert object_count(field(read_well_two, "XMLout"), "well") == 1
 
 
+async def test_cascade_refused_names_missing_account_permission(
+    admin_client: AsyncClient, csrf: str
+) -> None:
+    """Sin permiso de cascada en la cuenta, -414 indica la cuenta, no la configuración."""
+    response = await admin_client.post(
+        "/admin-api/v1/service-accounts",
+        headers={"x-csrf-token": csrf},
+        json={
+            "name": "acme.plain",
+            "role": "writer",
+            "can_cascade_delete": False,
+            "grants": [
+                {"object_type": "*", "action": "read"},
+                {"object_type": "*", "action": "write"},
+                {"object_type": "*", "action": "delete"},
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    secret = response.json()["credential"]["secret"]
+
+    added = await soap(
+        admin_client,
+        "WMLS_AddToStore",
+        secret,
+        {"WMLtypeIn": "well", "XMLin": WELL, "OptionsIn": ""},
+        username="acme.plain",
+    )
+    assert result(added) == 1, field(added, "SuppMsgOut")
+
+    refused = await soap(
+        admin_client,
+        "WMLS_DeleteFromStore",
+        secret,
+        {
+            "WMLtypeIn": "well",
+            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "OptionsIn": "cascadedDelete=true",
+        },
+        username="acme.plain",
+    )
+    assert result(refused) == -414
+    message = field(refused, "SuppMsgOut")
+    assert "acme.plain" in message
+    assert "no tiene permiso de borrado en cascada" in message
+    assert "no publica cascadedDelete" not in message
+
+
 async def test_read_outputs_conform_to_official_xsd(
     admin_client: AsyncClient, csrf: str
 ) -> None:
