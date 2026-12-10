@@ -4,7 +4,7 @@ import type { Grant } from "@/lib/api";
 import styles from "@/src/pages/admin/(dashboard)/dashboard.module.css";
 import { permissionInfo } from "@/lib/permissions";
 
-const OBJECT_TYPES = ["*", "well", "wellbore", "log", "trajectory"] as const;
+const OBJECT_TYPES = ["*", "well", "wellbore", "log", "mudLog", "trajectory"] as const;
 const ACTIONS = ["read", "write", "delete"] as const;
 
 export function Stat({
