@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import {
   Alert,
   Button,
@@ -15,6 +16,7 @@ import { fitGrantsToRole, GrantEditor, QueryEmptyRow } from "@/components/dashbo
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ModalDialog } from "@/components/Dialog";
+import { DeleteServiceAccountDialog } from "./DeleteServiceAccountDialog";
 import { useReauth } from "@/components/Reauth";
 import dialogStyles from "@/components/Dialog.module.css";
 import {
@@ -24,6 +26,7 @@ import {
   type Grant,
   type InvitationView,
   type MessageView,
+  type ServiceAccountDeleted,
   type ServiceAccountView,
   type WebAccessInvitationView,
   type WebAccessListView,
@@ -79,10 +82,10 @@ function conversionNotice(changed: number): string | null {
 }
 
 export default function ServiceAccountsPage() {
-  const [showArchived, setShowArchived] = useState(false);
-  const { data, error, loading, reload } = useApiQuery<ServiceAccountView[]>(
-    showArchived ? "/service-accounts?include_archived=true" : "/service-accounts",
-  );
+  // Incluye las archivadas en versiones anteriores, para poder eliminarlas antes de su purga.
+  const { data, error, loading, reload } = useApiQuery<ServiceAccountView[]>("/service-accounts?include_archived=true");
+  const [deleting, setDeleting] = useState<ServiceAccountView | null>(null);
+  const [deletedNotice, setDeletedNotice] = useState<ServiceAccountDeleted | null>(null);
   const [name, setName] = useState("");
   const [role, setRole] = useState("reader");
   const [grants, setGrants] = useState<Grant[]>([{ object_type: "*", action: "read", uid_well: null }]);
@@ -220,29 +223,11 @@ export default function ServiceAccountsPage() {
     }
   }
 
-  function archive(account: ServiceAccountView) {
-    setConfirming({
-      title: `Archivar la cuenta «${account.name}»`,
-      description:
-        "La cuenta deja de autenticarse y sale de la lista. Su historial de auditoría se conserva. Se borrará automáticamente 3 días después de archivarse.",
-      confirmLabel: "Archivar cuenta",
-      tone: "danger",
-      run: () => archiveNow(account),
-    });
-  }
-
-  async function archiveNow(account: ServiceAccountView) {
+  function onDeleted(result: ServiceAccountDeleted) {
+    setDeleting(null);
     setActionError(null);
-    try {
-      await runWithReauth(() => api<ServiceAccountView>(`/service-accounts/${account.id}/archive`, { method: "POST" }));
-      reload();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === "reauth_required") {
-        setActionError("La cuenta no se archivó. Confirme su contraseña para continuar.");
-      } else {
-        setActionError(caught instanceof ApiError ? caught.message : "No se pudo archivar la cuenta.");
-      }
-    }
+    setDeletedNotice(result);
+    reload();
   }
 
   function revoke(account: ServiceAccountView) {
@@ -682,6 +667,9 @@ export default function ServiceAccountsPage() {
           </form>
         </ModalDialog>
       ) : null}
+      {deleting ? (
+        <DeleteServiceAccountDialog account={deleting} onClose={() => setDeleting(null)} onDeleted={onDeleted} />
+      ) : null}
       {confirming ? (
         <ConfirmDialog
           title={confirming.title}
@@ -710,6 +698,19 @@ export default function ServiceAccountsPage() {
 
       {error ? <Alert>{error.message}</Alert> : null}
       {actionError ? <Alert>{actionError}</Alert> : null}
+      {deletedNotice ? (
+        <Alert tone="ok">
+          Se eliminó la cuenta «{deletedNotice.name}».{" "}
+          {deletedNotice.released_objects > 0 ? (
+            <>
+              {deletedNotice.released_objects === 1
+                ? "1 objeto quedó sin asignar."
+                : `${deletedNotice.released_objects} objetos quedaron sin asignar.`}{" "}
+              <Link to="/admin/objects?owner=none">Ver objetos sin asignar</Link>
+            </>
+          ) : null}
+        </Alert>
+      ) : null}
 
       {created ? (
         <Alert tone="ok">
@@ -739,14 +740,6 @@ export default function ServiceAccountsPage() {
               {loading && !data ? "Cargando…" : `${data?.length ?? 0} ${data?.length === 1 ? "cuenta" : "cuentas"}`}
             </h2>
             <div className={views.toolbarActions}>
-              <label className={views.check}>
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(event) => setShowArchived(event.target.checked)}
-                />
-                Mostrar archivadas
-              </label>
               <Button size="sm" variant="ghost" onClick={reload} disabled={loading}>
                 Actualizar
               </Button>
@@ -817,6 +810,9 @@ export default function ServiceAccountsPage() {
                               status={account.archived_at ? "neutral" : account.enabled ? "ok" : "danger"}
                               label={account.archived_at ? "Archivada" : account.enabled ? "Activa" : "Deshabilitada"}
                             />
+                            {account.archived_at && account.purge_at ? (
+                              <span className={views.cellSub}>Se elimina el {formatDateTime(account.purge_at)}</span>
+                            ) : null}
                             {account.can_cascade_delete ? (
                               <span className={views.cellSub}>Borra en cascada</span>
                             ) : null}
@@ -840,12 +836,12 @@ export default function ServiceAccountsPage() {
                           </td>
                           <td className={views.actionsCell}>
                             {account.archived_at ? (
-                              <span
-                                className={styles.faint}
-                                title={account.purge_at ? `Se borra el ${formatDateTime(account.purge_at)}` : undefined}
-                              >
-                                Solo lectura
-                              </span>
+                              <ActionMenu
+                                subject={account.name}
+                                items={[
+                                  { label: "Eliminar cuenta", danger: true, onSelect: () => setDeleting(account) },
+                                ]}
+                              />
                             ) : (
                               <ActionMenu
                                 subject={account.name}
@@ -858,7 +854,7 @@ export default function ServiceAccountsPage() {
                                   },
                                   { label: "Rotar credencial", onSelect: () => rotate(account) },
                                   { label: "Revocar credencial", danger: true, onSelect: () => revoke(account) },
-                                  { label: "Archivar cuenta", danger: true, onSelect: () => archive(account) },
+                                  { label: "Eliminar cuenta", danger: true, onSelect: () => setDeleting(account) },
                                 ]}
                               />
                             )}
@@ -988,7 +984,7 @@ export default function ServiceAccountsPage() {
                   >
                     <option value="">Ninguna</option>
                     {(data ?? [])
-                      .filter((account) => !account.replaced_by_id)
+                      .filter((account) => !account.replaced_by_id && !account.archived_at)
                       .map((account) => (
                         <option key={account.id} value={account.id}>
                           {account.name}

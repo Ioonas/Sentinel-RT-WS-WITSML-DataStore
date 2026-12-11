@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type {
   ButtonHTMLAttributes,
+  Ref,
   InputHTMLAttributes,
   ReactNode,
   SelectHTMLAttributes,
@@ -9,6 +10,8 @@ import type {
 import styles from "./ui.module.css";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** React 19 pasa `ref` como prop normal. */
+  ref?: Ref<HTMLButtonElement>;
   variant?: "primary" | "secondary" | "danger" | "ghost";
   size?: "sm" | "md";
 };

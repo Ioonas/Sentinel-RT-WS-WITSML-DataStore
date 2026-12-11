@@ -123,6 +123,7 @@ export function ActionMenu({
         ref={buttonRef}
         type="button"
         className={styles.trigger}
+        aria-label={subject ? `${label} de ${subject}` : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => (open ? close(false) : openMenu())}

@@ -142,7 +142,7 @@ async def test_service_account_rejects_invalid_admin_credential(
     assert response.status_code == 422, response.text
 
 
-async def test_rotate_accepts_admin_defined_credential_and_archive_hides_account(
+async def test_rotate_accepts_admin_defined_credential_and_delete_removes_account(
     admin_client: AsyncClient, csrf: str
 ) -> None:
     created = await admin_client.post(
@@ -165,35 +165,22 @@ async def test_rotate_accepts_admin_defined_credential_and_archive_hides_account
     assert rotated.status_code == 200, rotated.text
     assert rotated.json()["secret"] is None
 
-    archived = await admin_client.post(
-        f"/admin-api/v1/service-accounts/{account_id}/archive",
+    deleted = await admin_client.request(
+        "DELETE",
+        f"/admin-api/v1/service-accounts/{account_id}",
         headers={"x-csrf-token": csrf},
+        json={"password": ADMIN_PASSWORD},
     )
-    assert archived.status_code == 200, archived.text
-    assert archived.json()["archived_at"] is not None
-    assert archived.json()["enabled"] is False
+    assert deleted.status_code == 200, deleted.text
 
     listing = await admin_client.get("/admin-api/v1/service-accounts")
     assert all(item["id"] != account_id for item in listing.json())
 
-    again = await admin_client.post(
-        f"/admin-api/v1/service-accounts/{account_id}/archive",
-        headers={"x-csrf-token": csrf},
-    )
-    assert again.status_code == 409
-
-    rotate_archived = await admin_client.post(
+    rotate_deleted = await admin_client.post(
         f"/admin-api/v1/service-accounts/{account_id}/rotate-credential",
         headers={"x-csrf-token": csrf},
     )
-    assert rotate_archived.status_code == 409
-
-    patch_archived = await admin_client.patch(
-        f"/admin-api/v1/service-accounts/{account_id}",
-        headers={"x-csrf-token": csrf},
-        json={"enabled": True},
-    )
-    assert patch_archived.status_code == 409
+    assert rotate_deleted.status_code == 404
 
 
 async def test_invitation_can_be_revoked_and_resent(
@@ -271,38 +258,6 @@ async def test_profile_sessions_protect_current_session(
     # La sesión actual sigue activa tras cerrar las demás.
     profile = await admin_client.get("/admin-api/v1/profile")
     assert profile.status_code == 200
-
-
-async def test_archived_service_accounts_listed_only_on_request(
-    admin_client: AsyncClient, csrf: str
-) -> None:
-    headers = {"x-csrf-token": csrf}
-    created = await admin_client.post(
-        "/admin-api/v1/service-accounts",
-        headers=headers,
-        json={
-            "name": "acme.archivado",
-            "role": "reader",
-            "grants": [{"object_type": "*", "action": "read"}],
-        },
-    )
-    assert created.status_code == 201, created.text
-    account_id = created.json()["account"]["id"]
-    archived = await admin_client.post(
-        f"/admin-api/v1/service-accounts/{account_id}/archive", headers=headers
-    )
-    assert archived.status_code == 200, archived.text
-
-    default = await admin_client.get("/admin-api/v1/service-accounts")
-    assert all(item["id"] != account_id for item in default.json())
-
-    full = await admin_client.get(
-        "/admin-api/v1/service-accounts", params={"include_archived": "true"}
-    )
-    assert full.status_code == 200
-    match = [item for item in full.json() if item["id"] == account_id]
-    assert len(match) == 1 and match[0]["archived_at"] is not None
-    assert match[0]["purge_at"] is not None
 
 
 async def test_admin_routes_manage_user_sessions(admin_client: AsyncClient, csrf: str) -> None:

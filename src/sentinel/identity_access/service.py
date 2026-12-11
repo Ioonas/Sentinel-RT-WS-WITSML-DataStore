@@ -258,41 +258,33 @@ class IdentityService:
         await self._repo.save_service_account(account)
         return returned
 
-    async def archive_service_account(self, account_id: str) -> ServiceAccountRecord:
-        """Archiva la cuenta: deja de autenticar y sale de la lista, pero conserva su registro."""
-        account = await self._repo.get_service_account(account_id)
-        if account is None:
-            raise NotFoundError("Cuenta de servicio no encontrada.")
-        if account.is_archived:
-            raise ConflictError("La cuenta ya está archivada.")
-        account.archived_at = self._clock.now()
-        account.enabled = False
-        account.credential_hash = None
-        await self._repo.save_service_account(account)
-        return account
+    async def linked_users(self, account_id: str) -> list[AdminUserRecord]:
+        """Personas del panel vinculadas a la cuenta; bloquean su eliminación."""
+        return await self._repo.list_admin_users_linked_to(account_id)
 
-    async def restore_service_account(self, account_id: str) -> tuple[ServiceAccountRecord, str]:
-        """Restaura una cuenta archivada dentro del periodo de gracia, con credencial nueva.
+    async def delete_service_account(self, account_id: str) -> ServiceAccountRecord:
+        """Elimina la cuenta de forma permanente. Los objetos los libera quien llama.
 
-        La credencial anterior pudo quedar expuesta al archivar, por eso nunca se reutiliza.
+        No se puede eliminar mientras haya personas vinculadas: perderían el acceso sin aviso.
+        Si la cuenta reemplazaba a otra, la anterior deja de estar en transición y sigue activa.
         """
         account = await self._repo.get_service_account(account_id)
         if account is None:
             raise NotFoundError("Cuenta de servicio no encontrada.")
-        if not account.is_archived or account.archived_at is None:
-            raise ConflictError("La cuenta no está archivada.")
-        now = self._clock.now()
-        if account.archived_at + ARCHIVE_GRACE <= now:
+        linked = await self._repo.list_admin_users_linked_to(account_id)
+        if linked:
+            names = ", ".join(sorted(user.display_name for user in linked))
             raise ConflictError(
-                "El periodo de recuperación venció; la cuenta ya no puede restaurarse."
+                f"La cuenta tiene personas vinculadas ({names}). "
+                "Cambie su rol o elimínelas antes de eliminar la cuenta."
             )
-        secret = self._new_secret()
-        account.credential_hash = self._hasher.hash(secret)
-        account.archived_at = None
-        account.enabled = True
-        account.rotated_at = now
-        await self._repo.save_service_account(account)
-        return account, secret
+        for other in await self._repo.list_service_accounts():
+            if other.replaced_by_id == account_id:
+                other.replaced_by_id = None
+                other.replacement_expires_at = None
+                await self._repo.save_service_account(other)
+        await self._repo.delete_service_account(account_id)
+        return account
 
     async def revoke_credential(self, account_id: str) -> None:
         account = await self._repo.get_service_account(account_id)
@@ -302,21 +294,17 @@ class IdentityService:
         account.enabled = False
         await self._repo.save_service_account(account)
 
-    async def purge_expired_archived_accounts(self) -> list[ServiceAccountRecord]:
-        """Borra las cuentas archivadas cuyo periodo de gracia ya venció.
+    async def expired_archived_accounts(self) -> list[ServiceAccountRecord]:
+        """Cuentas archivadas (versiones anteriores) cuyo periodo de gracia ya venció.
 
-        Es idempotente: una cuenta borrada no vuelve a aparecer en la siguiente pasada.
+        Ya no se archivan cuentas; esto solo limpia las que quedaron de antes.
         """
         cutoff = self._clock.now() - ARCHIVE_GRACE
-        accounts = await self._repo.list_service_accounts()
-        expired = [
+        return [
             account
-            for account in accounts
+            for account in await self._repo.list_service_accounts()
             if account.archived_at is not None and account.archived_at <= cutoff
         ]
-        for account in expired:
-            await self._repo.delete_service_account(account.id)
-        return expired
 
     async def list_service_accounts(
         self, *, include_archived: bool = False

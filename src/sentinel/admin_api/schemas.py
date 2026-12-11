@@ -83,6 +83,17 @@ class ReauthRequest(StrictModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class ServiceAccountDeletionImpactView(BaseModel):
+    name: str
+    owned_objects: int
+    linked_users: list[str]
+
+
+class ServiceAccountDeletedView(BaseModel):
+    name: str
+    released_objects: int
+
+
 class LimitsUpdateRequest(StrictModel):
     max_data_nodes: int = Field(ge=1, le=2_147_483_647)
     max_data_points: int = Field(ge=1, le=2_147_483_647)

@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from sentinel.audit_config.domain import AuditChannel, AuditResult
 from sentinel.bootstrap.container import Container
+from sentinel.shared.errors import ConflictError
 
 logger = logging.getLogger(__name__)
 
@@ -19,21 +20,34 @@ RETENTION_INTERVAL = timedelta(hours=1)
 
 
 async def purge_archived_service_accounts(container: Container) -> int:
+    """Elimina las cuentas archivadas en versiones anteriores cuyo plazo venció.
+
+    Cada cuenta va en su propia transacción: si una no se puede eliminar (por ejemplo,
+    tiene personas vinculadas), las demás siguen y la siguiente pasada lo reintenta.
+    """
     async with container.request() as services:
-        purged = await services.identities.purge_expired_archived_accounts()
-        for account in purged:
-            await services.audit.record(
-                actor_id=None,
-                actor_name="sistema",
-                channel=AuditChannel.SYSTEM,
-                action="service-account.purged",
-                result=AuditResult.SUCCESS,
-                correlation_id=f"retention:{account.id}",
-                object_type="service_account",
-                object_uid=account.id,
-                details={"name": account.name},
-            )
-    return len(purged)
+        expired = [account.id for account in await services.identities.expired_archived_accounts()]
+    purged = 0
+    for account_id in expired:
+        try:
+            async with container.request() as services:
+                released = await services.repos.assignments.release_owner(account_id)
+                account = await services.identities.delete_service_account(account_id)
+                await services.audit.record(
+                    actor_id=None,
+                    actor_name="sistema",
+                    channel=AuditChannel.SYSTEM,
+                    action="service-account.purged",
+                    result=AuditResult.SUCCESS,
+                    correlation_id=f"retention:{account.id}",
+                    object_type="service_account",
+                    object_uid=account.id,
+                    details={"name": account.name, "released_objects": released},
+                )
+            purged += 1
+        except ConflictError as exc:
+            logger.warning("No se pudo purgar la cuenta archivada %s: %s", account_id, exc)
+    return purged
 
 
 async def run_retention_forever(

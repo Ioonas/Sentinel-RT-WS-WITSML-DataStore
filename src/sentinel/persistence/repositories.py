@@ -1770,6 +1770,56 @@ class SqlAlchemyObjectAssignments:
         return len(targets)
 
 
+    async def count_owned(self, owner_id: str) -> int:
+        """Cuántos objetos WITSML pertenecen a la cuenta."""
+        total = 0
+        for model in self._MODELS.values():
+            total += await self._session.scalar(
+                select(func.count()).select_from(model).where(model.owner_id == owner_id)
+            ) or 0
+        return total
+
+    async def release_owner(self, owner_id: str) -> int:
+        """Deja sin asignar todos los objetos de la cuenta. Devuelve cuántos liberó.
+
+        Lanza ``ConflictError`` si ya existe un objeto sin asignar con la misma identidad:
+        hay que reasignar o borrar uno de los dos antes.
+        """
+        released = 0
+        for object_type, model in self._MODELS.items():
+            rows = list(
+                (await self._session.scalars(select(model).where(model.owner_id == owner_id))).all()
+            )
+            if not rows:
+                continue
+            keys = {
+                identity_key(
+                    None,
+                    object_type,
+                    row.uid,
+                    row.uid if object_type == "well" else row.uid_well,
+                    row.uid_wellbore,
+                ): row
+                for row in rows
+            }
+            clash = await self._session.scalar(
+                select(model.uid).where(model.identity_key.in_(list(keys))).limit(1)
+            )
+            if clash is not None:
+                raise ConflictError(
+                    f"Ya existe un {object_type} sin asignar con uid '{clash}'. "
+                    "Reasígnelo o bórrelo antes de eliminar la cuenta."
+                )
+            for row in rows:
+                row.owner_id = None
+            released += len(rows)
+        await self._session.execute(
+            update(ChangeLogRow).where(ChangeLogRow.owner_id == owner_id).values(owner_id=None)
+        )
+        await self._session.flush()
+        return released
+
+
 class SqlAlchemyRepositories:
     """Contenedor de repositorios ligados a una sesión/transacción."""
 

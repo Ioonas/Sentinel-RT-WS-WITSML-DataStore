@@ -322,4 +322,6 @@ export type HealthView = { status: string };
 export type MessageView = { message: string };
 
 export type SetupStatus = { setup_completed: boolean };
+export type ServiceAccountDeletionImpact = { name: string; owned_objects: number; linked_users: string[] };
+export type ServiceAccountDeleted = { name: string; released_objects: number };
 export type SetupMailCheck = { ready: boolean; message: string | null };

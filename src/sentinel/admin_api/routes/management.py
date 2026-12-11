@@ -18,6 +18,7 @@ from sentinel.admin_api.deps import (
     correlation_id,
     get_auth,
     get_services,
+    rate_limit,
     require_csrf,
     require_permission,
     require_recent_auth,
@@ -44,11 +45,14 @@ from sentinel.admin_api.schemas import (
     MessageView,
     PermissionView,
     ProfileSessionView,
+    ReauthRequest,
     RoleView,
     RotateCredentialRequest,
     ServerConfigView,
     ServiceAccountCreate,
     ServiceAccountCreatedView,
+    ServiceAccountDeletedView,
+    ServiceAccountDeletionImpactView,
     ServiceAccountUpdate,
     ServiceAccountView,
     ServiceInfoUpdateRequest,
@@ -63,6 +67,7 @@ from sentinel.admin_api.schemas import (
 from sentinel.audit_config.domain import (
     SERVICE_NAMES,
     AuditEvent,
+    AuditResult,
     MailJob,
     ServerConfig,
     ServiceRecord,
@@ -76,7 +81,7 @@ from sentinel.identity_access.domain import (
 )
 from sentinel.identity_access.ports import AdminUserRecord, ServiceAccountRecord
 from sentinel.identity_access.service import ARCHIVE_GRACE, session_reference
-from sentinel.shared.errors import ConflictError, ValidationError
+from sentinel.shared.errors import AuthenticationError, ConflictError, ValidationError
 
 router = APIRouter(tags=["Administración"])
 
@@ -497,57 +502,76 @@ async def rotate_credential(
     return CredentialView(secret=secret)
 
 
-@router.post(
-    "/service-accounts/{account_id}/archive",
-    response_model=ServiceAccountView,
+@router.get(
+    "/service-accounts/{account_id}/deletion-impact",
+    response_model=ServiceAccountDeletionImpactView,
 )
-async def archive_service_account(
+async def service_account_deletion_impact(
     account_id: str,
-    request: Request,
-    auth: AuthContext = Depends(require_recent_auth),
     _: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
-    __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
-) -> ServiceAccountView:
-    account = await services.identities.archive_service_account(account_id)
+) -> ServiceAccountDeletionImpactView:
+    """Lo que cambia al eliminar la cuenta, para mostrarlo antes de confirmar."""
+    account = await services.identities.get_service_account(account_id)
+    linked = await services.identities.linked_users(account_id)
+    return ServiceAccountDeletionImpactView(
+        name=account.name,
+        owned_objects=await services.repos.assignments.count_owned(account_id),
+        linked_users=sorted(user.display_name for user in linked),
+    )
+
+
+@router.delete("/service-accounts/{account_id}", response_model=ServiceAccountDeletedView)
+async def delete_service_account(
+    account_id: str,
+    payload: ReauthRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
+    _: AuthContext = Depends(require_csrf),
+    services: RequestServices = Depends(get_services),
+) -> ServiceAccountDeletedView:
+    """Elimina la cuenta de forma permanente. Siempre pide la contraseña, aunque la sesión
+    sea reciente: no se puede deshacer.
+
+    Los objetos de la cuenta no se borran: quedan sin asignar para reasignarlos.
+    """
+    rate_limit(request, "service-account-delete", limit=10)
+    correlation = correlation_id(request)
+    try:
+        await services.identities.reauthenticate(
+            user_id=auth.principal.id,
+            password=payload.password,
+            token_hash=auth.session.token_hash,
+        )
+    except AuthenticationError:
+        await audit(
+            services,
+            auth,
+            action="service-account.delete.reauth-failed",
+            correlation=correlation,
+            result=AuditResult.DENIED,
+            object_type="service_account",
+            object_uid=account_id,
+        )
+        # El intento fallido y su registro deben quedar aunque la petición falle.
+        await services.session.commit()
+        raise
+    released = await services.repos.assignments.release_owner(account_id)
+    account = await services.identities.delete_service_account(account_id)
     await audit(
         services,
         auth,
-        action="service-account.archived",
-        correlation=correlation_id(request),
+        action="service-account.deleted",
+        correlation=correlation,
         object_type="service_account",
         object_uid=account.id,
-        details={"name": account.name},
+        details={
+            "name": account.name,
+            "role": account.role.value,
+            "released_objects": released,
+        },
     )
-    return _account_view(account)
-
-
-@router.post(
-    "/service-accounts/{account_id}/restore",
-    response_model=ServiceAccountCreatedView,
-)
-async def restore_service_account(
-    account_id: str,
-    request: Request,
-    auth: AuthContext = Depends(require_recent_auth),
-    _: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
-    __: AuthContext = Depends(require_csrf),
-    services: RequestServices = Depends(get_services),
-) -> ServiceAccountCreatedView:
-    # Siempre emite credencial nueva: la anterior pudo quedar expuesta al archivar.
-    account, secret = await services.identities.restore_service_account(account_id)
-    await audit(
-        services,
-        auth,
-        action="service-account.restored",
-        correlation=correlation_id(request),
-        object_type="service_account",
-        object_uid=account.id,
-        details={"name": account.name},
-    )
-    return ServiceAccountCreatedView(
-        account=_account_view(account), credential=CredentialView(secret=secret)
-    )
+    return ServiceAccountDeletedView(name=account.name, released_objects=released)
 
 
 @router.post(
