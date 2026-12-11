@@ -70,6 +70,33 @@ def test_well_scope_limits_access() -> None:
     assert principal.readable_wells == frozenset({"w-1"})
 
 
+def test_well_scope_ignores_uid_case() -> None:
+    # Regresión: la cuenta acotada recibía -414/0 objetos con el uid en mayúsculas,
+    # aunque el pozo estuviera en su alcance con otra capitalización.
+    principal = Principal(
+        id="s3",
+        name="acme.scoped",
+        kind=PrincipalKind.SERVICE,
+        role=ServiceRole.WRITER.value,
+        grants=(
+            Grant(object_type="*", action=WitsmlAction.READ),
+            Grant(object_type="*", action=WitsmlAction.DELETE),
+        ),
+        well_scope=frozenset({"certification-Test-21"}),
+    )
+    assert principal.allows_witsml(WitsmlAction.READ, "well", "Certification-Test-21")
+    assert principal.allows_witsml(WitsmlAction.DELETE, "well", "CERTIFICATION-TEST-21")
+    assert not principal.allows_witsml(WitsmlAction.READ, "well", "certification-Test-22")
+    assert principal.readable_wells == frozenset({"certification-Test-21"})
+
+
+def test_grant_uid_restriction_ignores_uid_case() -> None:
+    grant = Grant(object_type="*", action=WitsmlAction.READ, uid_well="Well-A")
+    assert grant.allows(WitsmlAction.READ, "log", "well-a")
+    assert not grant.allows(WitsmlAction.READ, "log", "well-b")
+    assert not grant.allows(WitsmlAction.READ, "log", None)
+
+
 def test_role_permissions_are_deny_by_default_for_admin() -> None:
     assert permissions_for_role(HumanRole.ADMIN.value) == frozenset()
     assert "admin.audit.read" in permissions_for_role(HumanRole.AUDITOR.value)

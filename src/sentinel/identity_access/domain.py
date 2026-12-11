@@ -82,6 +82,15 @@ SUPPORTED_WITSML_OBJECTS: tuple[str, ...] = (
 )
 
 
+def _uid_key(value: str) -> str:
+    """Clave de comparación de uids.
+
+    El repositorio busca uids sin distinguir mayúsculas; el alcance y los grants
+    deben comparar igual, o un pozo recién creado queda fuera de su propia cuenta.
+    """
+    return value.lower()
+
+
 @dataclass(frozen=True)
 class Grant:
     """Permiso WMLS por objeto y acción, opcionalmente acotado a un pozo."""
@@ -95,7 +104,10 @@ class Grant:
             return False
         if self.object_type not in ("*", object_type):
             return False
-        return not (self.uid_well is not None and self.uid_well != uid_well)
+        if self.uid_well is None:
+            return True
+        return uid_well is not None and _uid_key(self.uid_well) == _uid_key(uid_well)
+
     def to_dict(self) -> dict[str, str | None]:
         return {
             "object_type": self.object_type,
@@ -143,7 +155,9 @@ class Principal:
             # Consulta global: basta con tener la acción para el tipo; el
             # repositorio aplica el alcance por pozo al filtrar.
             return self.has_grant(action, object_type)
-        if self.well_scope is not None and uid_well not in self.well_scope:
+        if self.well_scope is not None and _uid_key(uid_well) not in {
+            _uid_key(well) for well in self.well_scope
+        }:
             return False
         return any(grant.allows(action, object_type, uid_well) for grant in self.grants)
 
@@ -176,12 +190,15 @@ class Principal:
         if self.is_superadmin or self.is_system:
             return None
         if self.well_scope is not None:
+            # Se devuelve la escritura del alcance; la comparación ignora mayúsculas.
+            scope = {_uid_key(well): well for well in self.well_scope}
             scoped = {
-                grant.uid_well for grant in self.grants if grant.uid_well is not None
+                _uid_key(grant.uid_well)
+                for grant in self.grants
+                if grant.uid_well is not None
             }
-            return frozenset(scoped & set(self.well_scope)) if scoped else frozenset(
-                self.well_scope
-            )
+            keys = scoped & scope.keys() if scoped else scope.keys()
+            return frozenset(scope[key] for key in keys)
         if any(grant.uid_well is None for grant in self.grants):
             return None
         scoped = {grant.uid_well for grant in self.grants if grant.uid_well is not None}
