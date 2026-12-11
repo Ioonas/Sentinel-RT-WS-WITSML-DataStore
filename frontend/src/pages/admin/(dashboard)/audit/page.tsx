@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import {
   Alert,
   Button,
@@ -53,8 +54,24 @@ const EMPTY_FILTERS: Filters = {
   end: "",
 };
 
+/** Filtros que llegan en la URL, por ejemplo desde "Ver en auditoría" de un objeto. */
+function filtersFromUrl(params: URLSearchParams): Filters | null {
+  const found = { ...EMPTY_FILTERS };
+  let any = false;
+  for (const key of Object.keys(EMPTY_FILTERS) as (keyof Filters)[]) {
+    const value = params.get(key);
+    if (value && key !== "start" && key !== "end") {
+      found[key] = value;
+      any = true;
+    }
+  }
+  return any ? found : null;
+}
+
 export default function AuditPage() {
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [searchParams] = useSearchParams();
+  const [initialFilters] = useState(() => filtersFromUrl(searchParams));
+  const [filters, setFilters] = useState<Filters>(initialFilters ?? EMPTY_FILTERS);
   const [cursor, setCursor] = useState<number | null>(null);
   const [history, setHistory] = useState<(number | null)[]>([]);
   const [path, setPath] = useState<string | null>(null);
@@ -106,6 +123,12 @@ export default function AuditPage() {
     // Con los mismos filtros la ruta no cambia y el hook no volvería a consultar.
     events.reload();
   }
+
+  useEffect(() => {
+    if (initialFilters) runSearch(initialFilters);
+    // Solo al abrir la página con filtros en la URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function search(event: FormEvent) {
     event.preventDefault();

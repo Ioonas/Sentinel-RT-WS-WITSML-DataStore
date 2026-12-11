@@ -904,7 +904,13 @@ class WitsmlStoreService:
         return result
 
     async def create_object_as_admin(
-        self, object_type: str, *, uid: str | None, uid_well: str | None, name: str
+        self,
+        object_type: str,
+        *,
+        uid: str | None,
+        uid_well: str | None,
+        name: str,
+        details: dict[str, str] | None = None,
     ) -> str:
         """Alta de pozo o pozo lateral iniciada por un administrador humano.
 
@@ -912,11 +918,12 @@ class WitsmlStoreService:
         La autorización la decide el permiso admin.objects.write, no los derechos
         WITSML de un cliente. Devuelve el uid asignado.
         """
+        extra = _admin_optional_elements(object_type, details or {})
         if object_type == "well":
             uid_value = xd.normalize_uid(uid or "") or self._ids.new_uid()
             xml = (
                 f'<wells version="1.4.1.1"><well uid="{escape(uid_value)}">'
-                f"<name>{escape(name)}</name></well></wells>"
+                f"<name>{escape(name)}</name>{extra}</well></wells>"
             )
         elif object_type == "wellbore":
             if not uid_well:
@@ -928,7 +935,7 @@ class WitsmlStoreService:
                 f'<wellbores version="1.4.1.1">'
                 f'<wellbore uid="{escape(uid_value)}" uidWell="{escape(uid_well)}">'
                 f"<nameWell>{escape(parent.name or uid_well)}</nameWell>"
-                f"<name>{escape(name)}</name></wellbore></wellbores>"
+                f"<name>{escape(name)}</name>{extra}</wellbore></wellbores>"
             )
         else:
             raise WitsmlError(WmlsCode.OBJECT_TYPE_NOT_SUPPORTED)
@@ -2144,3 +2151,34 @@ class WitsmlStoreService:
     @staticmethod
     def supported_versions() -> tuple[str, str]:
         return API_VERSION, SCHEMA_VERSION
+
+
+# Datos opcionales que el panel permite al crear, en el orden que exige el XSD 1.4.1.1.
+ADMIN_OPTIONAL_ELEMENTS: dict[str, tuple[str, ...]] = {
+    "well": ("field", "country", "timeZone", "operator", "statusWell", "purposeWell"),
+    "wellbore": ("number", "statusWellbore", "purposeWellbore", "typeWellbore", "shape"),
+}
+
+
+def _admin_optional_elements(object_type: str, details: dict[str, str]) -> str:
+    """XML de los datos opcionales del alta administrativa.
+
+    En ``well`` todos pertenecen al grupo ``grp_well``, que exige ``timeZone`` en cuanto
+    aparece cualquiera de ellos; se avisa antes de llegar a la validación XSD.
+    """
+    allowed = ADMIN_OPTIONAL_ELEMENTS.get(object_type, ())
+    unknown = set(details) - set(allowed)
+    if unknown:
+        raise WitsmlError(
+            WmlsCode.INPUT_TEMPLATE_NONCONFORMING,
+            "Campos no admitidos: " + ", ".join(sorted(unknown)) + ".",
+        )
+    values = {key: value.strip() for key, value in details.items() if value and value.strip()}
+    if object_type == "well" and values and "timeZone" not in values:
+        raise WitsmlError(
+            WmlsCode.INPUT_TEMPLATE_NONCONFORMING,
+            "Indique la zona horaria del pozo: WITSML la exige cuando se capturan sus datos.",
+        )
+    return "".join(
+        f"<{key}>{escape(values[key])}</{key}>" for key in allowed if key in values
+    )

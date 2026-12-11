@@ -233,6 +233,28 @@ export type ObjectView = {
   owner_id: string | null;
 };
 
+export type ObjectRefView = { uid: string; name: string | null };
+
+export type CurveView = {
+  mnemonic: string;
+  unit: string | null;
+  is_index: boolean;
+  description: string | null;
+};
+
+/** Detalle completo de un objeto: padres, dependientes, datos técnicos y curvas. */
+export type ObjectOverviewView = {
+  object: ObjectView;
+  well: ObjectRefView | null;
+  wellbore: ObjectRefView | null;
+  children: ObjectView[];
+  children_truncated: boolean;
+  facts: Record<string, string>;
+  curves: CurveView[];
+};
+
+export type ObjectOwnerView = { id: string; name: string; enabled: boolean };
+
 export type AuditEventView = {
   id: number;
   occurred_at: string;

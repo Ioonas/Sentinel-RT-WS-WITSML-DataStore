@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 
 from sentinel.identity_access.domain import Principal
 from sentinel.shared.errors import ConflictError, NotFoundError
-from sentinel.witsml_application.domain.models import ChangeLogRecord, StoredObject
+from sentinel.witsml_application.domain.models import (
+    ChangeLogRecord,
+    LogRecord,
+    MudLogRecord,
+    StoredObject,
+    TrajectoryRecord,
+)
 from sentinel.witsml_application.ports import (
     ChangeLogRepositoryPort,
     ListFilter,
@@ -34,6 +41,40 @@ class ObjectSummary:
     changed_at: datetime
     growing: bool
     owner_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ObjectRef:
+    uid: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class CurveSummary:
+    mnemonic: str
+    unit: str | None
+    is_index: bool
+    description: str | None
+
+
+@dataclass(frozen=True)
+class ObjectOverview:
+    """Todo lo que el panel muestra de un objeto en una sola consulta."""
+
+    summary: ObjectSummary
+    well: ObjectRef | None
+    wellbore: ObjectRef | None
+    children: list[ObjectSummary]
+    children_truncated: bool
+    facts: dict[str, str]
+    curves: list[CurveSummary]
+
+
+# Campos que se leen del XML de pozos y pozos laterales para el detalle (son documentos pequeños).
+_WELL_XML_FACTS = ("timeZone", "state", "operatorDiv", "dTimSpud")
+_WELLBORE_XML_FACTS = ("number", "typeWellbore", "shape", "isActive", "dTimKickoff")
+OVERVIEW_CHILDREN_LIMIT = 500
+OVERVIEW_CURVES_LIMIT = 200
 
 
 class InventoryService:
@@ -63,6 +104,12 @@ class InventoryService:
         uid_well: str | None = None,
         uid_wellbore: str | None = None,
         name: str | None = None,
+        uid: str | None = None,
+        contains: str | None = None,
+        owner_id: str | None = None,
+        owner_unassigned: bool = False,
+        growing: bool | None = None,
+        newest_first: bool = False,
         allowed_wells: frozenset[str] | None = None,
         limit: int = 200,
         principal: Principal | None = None,
@@ -72,9 +119,15 @@ class InventoryService:
         repo = self._repository(object_type)
         records = await repo.list(
             ListFilter(
+                uid=uid,
                 uid_well=uid_well,
                 uid_wellbore=uid_wellbore,
                 name=name,
+                contains=contains.strip() if contains and contains.strip() else None,
+                owner_id=owner_id,
+                owner_unassigned=owner_unassigned,
+                growing=growing,
+                newest_first=newest_first,
                 allowed_wells=allowed_wells,
                 limit=limit,
             )
@@ -94,6 +147,92 @@ class InventoryService:
         if record is None or not await self._visible(principal, object_type, record):
             raise NotFoundError("Objeto no encontrado.")
         return self._summary(object_type, record)
+
+    async def overview(
+        self,
+        object_type: str,
+        uid: str,
+        *,
+        uid_well: str | None = None,
+        uid_wellbore: str | None = None,
+        principal: Principal | None = None,
+    ) -> ObjectOverview:
+        record = await self._get(object_type, uid, uid_well, uid_wellbore)
+        if record is None or not await self._visible(principal, object_type, record):
+            raise NotFoundError("Objeto no encontrado.")
+
+        well_ref: ObjectRef | None = None
+        wellbore_ref: ObjectRef | None = None
+        if object_type != "well" and record.uid_well:
+            parent = await self._wells.get(record.uid_well)
+            well_ref = ObjectRef(record.uid_well, parent.name if parent else None)
+        if object_type not in ("well", "wellbore") and record.uid_wellbore:
+            parent_wb = await self._wellbores.get(record.uid_wellbore, record.uid_well)
+            wellbore_ref = ObjectRef(record.uid_wellbore, parent_wb.name if parent_wb else None)
+
+        children = await self._children(object_type, record)
+        truncated = len(children) > OVERVIEW_CHILDREN_LIMIT
+
+        facts = {
+            key: str(value)
+            for key, value in (record.fields or {}).items()
+            if key != "name" and value not in (None, "")
+        }
+        curves: list[CurveSummary] = []
+        if object_type in ("well", "wellbore"):
+            element = parse_xml(record.xml)
+            for key in _WELL_XML_FACTS if object_type == "well" else _WELLBORE_XML_FACTS:
+                value = xd.text_of(element, key)
+                if value:
+                    facts[key] = value
+        elif isinstance(record, LogRecord):
+            facts["indexType"] = record.index_type
+            facts["indexCurve"] = record.index_curve
+            facts["direction"] = record.direction
+            start, end = record.start_index, record.end_index
+            if start is not None:
+                facts["startIndex"] = _fact_value(start, record.index_uom)
+            if end is not None:
+                facts["endIndex"] = _fact_value(end, record.index_uom)
+            facts["curveCount"] = str(len(record.curves))
+            curves = [
+                CurveSummary(curve.mnemonic, curve.unit, curve.is_index, curve.description)
+                for curve in sorted(record.curves, key=lambda item: item.ordering)
+            ][:OVERVIEW_CURVES_LIMIT]
+        elif isinstance(record, TrajectoryRecord | MudLogRecord):
+            if record.md_min is not None:
+                facts["mdMin"] = _fact_value(record.md_min, record.md_uom)
+            if record.md_max is not None:
+                facts["mdMax"] = _fact_value(record.md_max, record.md_uom)
+
+        return ObjectOverview(
+            summary=self._summary(object_type, record),
+            well=well_ref,
+            wellbore=wellbore_ref,
+            children=children[:OVERVIEW_CHILDREN_LIMIT],
+            children_truncated=truncated,
+            facts=facts,
+            curves=curves,
+        )
+
+    async def _children(self, object_type: str, record: StoredObject) -> list[ObjectSummary]:
+        limit = OVERVIEW_CHILDREN_LIMIT + 1
+        if object_type == "well":
+            rows = await self._wellbores.list(ListFilter(uid_well=record.uid, limit=limit))
+            return [self._summary("wellbore", row) for row in rows]
+        if object_type == "wellbore":
+            found: list[ObjectSummary] = []
+            for child_type, repo in (
+                ("log", self._logs),
+                ("trajectory", self._trajectories),
+                ("mudLog", self._mud_logs),
+            ):
+                rows = await repo.list(
+                    ListFilter(uid_well=record.uid_well, uid_wellbore=record.uid, limit=limit)
+                )
+                found += [self._summary(child_type, row) for row in rows]
+            return found
+        return []
 
     async def dependencies(
         self,
@@ -264,3 +403,11 @@ class InventoryService:
             growing=record.growing,
             owner_id=record.owner_id,
         )
+
+
+def _fact_value(value: object, uom: str | None) -> str:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    # Las columnas numéricas guardan muchos decimales: 40.000000000000000 se muestra como 40.
+    text = format(value.normalize(), "f") if isinstance(value, Decimal) else str(value)
+    return f"{text} {uom}" if uom else text

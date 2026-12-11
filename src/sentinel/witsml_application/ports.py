@@ -45,6 +45,12 @@ class ListFilter:
     limit: int | None = None
     created_after: datetime | None = None
     changed_after: datetime | None = None
+    # Solo para el inventario del panel; las consultas WMLS no los usan.
+    contains: str | None = None  # texto parcial en uid o nombre, sin distinguir mayúsculas
+    owner_id: str | None = None
+    owner_unassigned: bool = False
+    growing: bool | None = None
+    newest_first: bool = False  # ordena por último cambio, del más reciente al más antiguo
 
 
 class WellRepositoryPort(Protocol):

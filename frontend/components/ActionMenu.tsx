@@ -70,7 +70,8 @@ export function ActionMenu({
 
   useEffect(() => {
     if (!open) return;
-    options()[0]?.focus();
+    // Sin desplazar la página: el menú es fijo y un desplazamiento lo cerraría al instante.
+    options()[0]?.focus({ preventScroll: true });
     function onPointerDown(event: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
@@ -110,7 +111,7 @@ export function ActionMenu({
     if (event.key === "End") next = list.length - 1;
     if (next === null) return;
     event.preventDefault();
-    list[next].focus();
+    list[next].focus({ preventScroll: true });
   }
 
   // Las acciones destructivas se separan del resto con una línea.

@@ -24,6 +24,7 @@ const ServiceAccountsPage = lazy(
 const AdminUsersPage = lazy(() => import("./pages/admin/(dashboard)/admin-users/page"));
 const AccessPage = lazy(() => import("./pages/admin/(dashboard)/access/page"));
 const ObjectsPage = lazy(() => import("./pages/admin/(dashboard)/objects/page"));
+const NewObjectPage = lazy(() => import("./pages/admin/(dashboard)/objects/new/page"));
 const AuditPage = lazy(() => import("./pages/admin/(dashboard)/audit/page"));
 const ProfilePage = lazy(() => import("./pages/admin/(dashboard)/profile/page"));
 
@@ -58,6 +59,7 @@ function App() {
           <Route path="/admin/admin-users" element={<AdminUsersPage />} />
           <Route path="/admin/access" element={<AccessPage />} />
           <Route path="/admin/objects" element={<ObjectsPage />} />
+          <Route path="/admin/objects/new" element={<NewObjectPage />} />
           <Route path="/admin/audit" element={<AuditPage />} />
           <Route path="/admin/profile" element={<ProfilePage />} />
         </Route>

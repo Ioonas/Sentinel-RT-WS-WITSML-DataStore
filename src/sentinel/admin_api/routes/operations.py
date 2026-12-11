@@ -14,12 +14,16 @@ from sentinel.admin_api.deps import (
     require_recent_auth,
 )
 from sentinel.admin_api.schemas import (
+    CurveView,
     DependencyHealthView,
     HealthView,
     MessageView,
     ObjectCreateRequest,
     ObjectDeleteRequest,
+    ObjectOverviewView,
     ObjectOwnerRequest,
+    ObjectOwnerView,
+    ObjectRefView,
     ObjectView,
 )
 from sentinel.bootstrap.container import RequestServices
@@ -28,6 +32,10 @@ from sentinel.shared.errors import ConflictError, ValidationError
 from sentinel.witsml_application.domain.codes import WmlsCode
 from sentinel.witsml_application.domain.errors import WitsmlError
 from sentinel.witsml_application.inventory import ObjectSummary
+
+# Tipos que el panel administra; ``objectType=all`` busca en todos ellos.
+PANEL_OBJECT_TYPES = ("well", "wellbore", "log", "mudLog", "trajectory")
+UNASSIGNED_OWNER = "none"
 
 router = APIRouter(tags=["Operación"])
 
@@ -63,19 +71,62 @@ async def search_objects(
     uid_well: str | None = None,
     uid_wellbore: str | None = None,
     name: str | None = None,
+    uid: str | None = Query(default=None, max_length=64),
+    q: str | None = Query(default=None, max_length=64),
+    owner: str | None = Query(default=None, max_length=64),
+    growing: bool | None = None,
+    sort: str = Query(default="id", pattern="^(id|recent)$"),
     limit: int = Query(default=200, ge=1, le=1000),
 ) -> list[ObjectView]:
+    """Inventario con filtros.
+
+    ``objectType=all`` busca en los cinco tipos del panel. ``q`` busca texto parcial en
+    uid o nombre. ``owner`` filtra por cuenta dueña (``none`` = sin asignar); un lector
+    vinculado solo ve su propia cuenta, así que el filtro no amplía nada.
+    """
     _bind_objects(services, auth)
-    items = await services.inventory.search(
-        object_type,
-        uid_well=uid_well,
-        uid_wellbore=uid_wellbore,
-        name=name,
-        allowed_wells=auth.principal.readable_wells,
-        limit=limit,
-        principal=auth.principal,
-    )
+    types = PANEL_OBJECT_TYPES if object_type == "all" else (object_type,)
+    newest_first = sort == "recent" or object_type == "all"
+    items: list[ObjectSummary] = []
+    for each_type in types:
+        items += await services.inventory.search(
+            each_type,
+            uid_well=uid_well,
+            uid_wellbore=uid_wellbore,
+            name=name,
+            uid=uid,
+            contains=q,
+            owner_id=owner if owner and owner != UNASSIGNED_OWNER else None,
+            owner_unassigned=owner == UNASSIGNED_OWNER,
+            growing=growing,
+            newest_first=newest_first,
+            allowed_wells=auth.principal.readable_wells,
+            limit=limit,
+            principal=auth.principal,
+        )
+    if len(types) > 1:
+        items.sort(key=lambda item: item.changed_at, reverse=True)
+        items = items[:limit]
     return [_object_view(item) for item in items]
+
+
+@router.get("/objects/owners", response_model=list[ObjectOwnerView])
+async def list_object_owners(
+    auth: AuthContext = Depends(require_permission(AdminPermission.OBJECTS_READ)),
+    services: RequestServices = Depends(get_services),
+) -> list[ObjectOwnerView]:
+    """Cuentas que pueden ser dueñas de objetos, para filtrar el inventario.
+
+    Solo nombre e id: quien ve objetos no necesita gestionar cuentas para saber de quién son.
+    Un lector vinculado solo recibe su propia cuenta.
+    """
+    accounts = await services.identities.list_service_accounts(include_archived=True)
+    own = auth.principal.owner_id
+    return [
+        ObjectOwnerView(id=account.id, name=account.name, enabled=account.enabled)
+        for account in sorted(accounts, key=lambda item: item.name.lower())
+        if own is None or account.id == own
+    ]
 
 
 async def _create_object(
@@ -91,7 +142,11 @@ async def _create_object(
     services.repos.bind_owner(payload.owner_id)
     try:
         uid = await services.witsml.create_object_as_admin(
-            object_type, uid=payload.uid, uid_well=payload.uid_well, name=payload.name
+            object_type,
+            uid=payload.uid,
+            uid_well=payload.uid_well,
+            name=payload.name,
+            details=payload.details,
         )
     except WitsmlError as exc:
         if exc.wmls_code == int(WmlsCode.DUPLICATE_OBJECT):
@@ -104,7 +159,12 @@ async def _create_object(
         correlation=correlation_id(request),
         object_type=object_type,
         object_uid=uid,
-        details={"uid_well": payload.uid_well, "name": payload.name, "owner_id": payload.owner_id},
+        details={
+            "uid_well": payload.uid_well,
+            "name": payload.name,
+            "owner_id": payload.owner_id,
+            "fields": sorted(payload.details),
+        },
     )
     item = await services.inventory.get(
         object_type, uid, uid_well=payload.uid_well, uid_wellbore=None
@@ -196,6 +256,47 @@ async def get_object(
         principal=auth.principal,
     )
     return _object_view(item)
+
+
+@router.get("/objects/{object_type}/{uid}/overview", response_model=ObjectOverviewView)
+async def get_object_overview(
+    object_type: str,
+    uid: str,
+    auth: AuthContext = Depends(require_permission(AdminPermission.OBJECTS_READ)),
+    services: RequestServices = Depends(get_services),
+    uid_well: str | None = None,
+    uid_wellbore: str | None = None,
+) -> ObjectOverviewView:
+    """Detalle completo: padres con nombre, dependientes, datos técnicos y curvas."""
+    _bind_objects(services, auth)
+    overview = await services.inventory.overview(
+        object_type,
+        uid,
+        uid_well=uid_well,
+        uid_wellbore=uid_wellbore,
+        principal=auth.principal,
+    )
+    return ObjectOverviewView(
+        object=_object_view(overview.summary),
+        well=ObjectRefView(uid=overview.well.uid, name=overview.well.name)
+        if overview.well
+        else None,
+        wellbore=ObjectRefView(uid=overview.wellbore.uid, name=overview.wellbore.name)
+        if overview.wellbore
+        else None,
+        children=[_object_view(child) for child in overview.children],
+        children_truncated=overview.children_truncated,
+        facts=overview.facts,
+        curves=[
+            CurveView(
+                mnemonic=curve.mnemonic,
+                unit=curve.unit,
+                is_index=curve.is_index,
+                description=curve.description,
+            )
+            for curve in overview.curves
+        ],
+    )
 
 
 @router.get("/objects/{object_type}/{uid}/dependencies", response_model=list[str])

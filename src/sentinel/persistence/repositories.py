@@ -182,6 +182,16 @@ def _to_mudlog(row: MudLogRow) -> MudLogRecord:
     )
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _list_order(model: Any, filters: ListFilter) -> Any:
+    if filters.newest_first:
+        return (model.d_tim_last_change.desc(), model.id.desc())
+    return (model.id,)
+
+
 def _apply_text_filters(stmt: Any, model: Any, filters: ListFilter) -> Any:
     if filters.uid:
         stmt = stmt.where(func.lower(model.uid) == filters.uid.lower())
@@ -201,6 +211,22 @@ def _apply_text_filters(stmt: Any, model: Any, filters: ListFilter) -> Any:
         stmt = stmt.where(model.d_tim_creation > filters.created_after)
     if filters.changed_after is not None:
         stmt = stmt.where(model.d_tim_last_change > filters.changed_after)
+    if filters.contains:
+        pattern = "%" + _escape_like(filters.contains.lower()) + "%"
+        stmt = stmt.where(
+            or_(
+                func.lower(model.uid).like(pattern, escape="\\"),
+                func.lower(model.name).like(pattern, escape="\\"),
+            )
+        )
+    if filters.owner_unassigned:
+        stmt = stmt.where(model.owner_id.is_(None))
+    elif filters.owner_id:
+        stmt = stmt.where(model.owner_id == filters.owner_id)
+    if filters.growing is True:
+        stmt = stmt.where(model.growing_until.is_not(None))
+    elif filters.growing is False:
+        stmt = stmt.where(model.growing_until.is_(None))
     if filters.allowed_wells is not None:
         if model is WellRow:
             stmt = stmt.where(
@@ -232,7 +258,7 @@ class SqlAlchemyWellRepository:
 
     async def list(self, filters: ListFilter) -> list[WellRecord]:
         stmt = _apply_text_filters(select(WellRow), WellRow, filters)
-        stmt = stmt.order_by(WellRow.id)
+        stmt = stmt.order_by(*_list_order(WellRow, filters))
         if filters.limit:
             stmt = stmt.limit(filters.limit)
         rows = (await self._session.scalars(stmt)).all()
@@ -281,7 +307,7 @@ class SqlAlchemyWellboreRepository:
 
     async def list(self, filters: ListFilter) -> list[WellboreRecord]:
         stmt = _apply_text_filters(select(WellboreRow), WellboreRow, filters)
-        stmt = stmt.order_by(WellboreRow.id)
+        stmt = stmt.order_by(*_list_order(WellboreRow, filters))
         if filters.limit:
             stmt = stmt.limit(filters.limit)
         rows = (await self._session.scalars(stmt)).all()
@@ -350,7 +376,7 @@ class SqlAlchemyLogRepository:
             .where(True)
         )
         stmt = _apply_text_filters(stmt, LogRow, filters)
-        stmt = stmt.order_by(LogRow.id)
+        stmt = stmt.order_by(*_list_order(LogRow, filters))
         if filters.limit:
             stmt = stmt.limit(filters.limit)
         rows = (await self._session.scalars(stmt)).all()
@@ -655,7 +681,7 @@ class SqlAlchemyTrajectoryRepository:
 
     async def list(self, filters: ListFilter) -> list[TrajectoryRecord]:
         stmt = _apply_text_filters(select(TrajectoryRow), TrajectoryRow, filters)
-        stmt = stmt.order_by(TrajectoryRow.id)
+        stmt = stmt.order_by(*_list_order(TrajectoryRow, filters))
         if filters.limit:
             stmt = stmt.limit(filters.limit)
         rows = (await self._session.scalars(stmt)).all()
@@ -796,7 +822,7 @@ class SqlAlchemyMudLogRepository:
 
     async def list(self, filters: ListFilter) -> list[MudLogRecord]:
         stmt = _apply_text_filters(select(MudLogRow), MudLogRow, filters)
-        stmt = stmt.order_by(MudLogRow.id)
+        stmt = stmt.order_by(*_list_order(MudLogRow, filters))
         if filters.limit:
             stmt = stmt.limit(filters.limit)
         rows = (await self._session.scalars(stmt)).all()

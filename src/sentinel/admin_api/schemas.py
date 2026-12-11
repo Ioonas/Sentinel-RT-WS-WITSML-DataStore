@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sentinel.identity_access.domain import HumanRole, ServiceRole, WitsmlAction
 
@@ -320,6 +320,44 @@ class ObjectCreateRequest(StrictModel):
     name: str = Field(min_length=1, max_length=64)
     # Cuenta de servicio que será dueña del objeto creado.
     owner_id: str = Field(min_length=1, max_length=64)
+    # Datos WITSML opcionales (nombre del elemento → valor). La validación XSD decide.
+    details: dict[str, str] = Field(default_factory=dict, max_length=12)
+
+    @field_validator("details")
+    @classmethod
+    def _details_are_short(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, item in value.items():
+            if len(key) > 32 or len(item) > 64:
+                raise ValueError("Cada dato opcional admite hasta 64 caracteres.")
+        return value
+
+
+class ObjectRefView(BaseModel):
+    uid: str
+    name: str | None
+
+
+class CurveView(BaseModel):
+    mnemonic: str
+    unit: str | None
+    is_index: bool
+    description: str | None
+
+
+class ObjectOverviewView(BaseModel):
+    object: ObjectView
+    well: ObjectRefView | None
+    wellbore: ObjectRefView | None
+    children: list[ObjectView]
+    children_truncated: bool
+    facts: dict[str, str]
+    curves: list[CurveView]
+
+
+class ObjectOwnerView(BaseModel):
+    id: str
+    name: str
+    enabled: bool
 
 
 class ObjectOwnerRequest(StrictModel):

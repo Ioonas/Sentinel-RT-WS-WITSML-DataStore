@@ -1,625 +1,590 @@
-import { useState, type FormEvent } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Field,
-  Input,
-  PageHeader,
-  Select,
-  Spinner,
-  StatusBadge,
-} from "@/components/ui";
-import { QueryEmptyRow, Section, Tags } from "@/components/dashboard";
-import { ActionMenu } from "@/components/ActionMenu";
-import { ModalDialog } from "@/components/Dialog";
-import {
-  ApiError,
-  api,
-  type MessageView,
-  type ObjectView,
-  type ServiceAccountView,
-  type SessionView,
-} from "@/lib/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
+import { Alert, Button, Field, Input, PageHeader, Select } from "@/components/ui";
+import { ActionMenu, type ActionMenuItem } from "@/components/ActionMenu";
+import { QueryEmptyRow } from "@/components/dashboard";
+import { Link } from "@/components/navigation";
+import type { ObjectOwnerView, ObjectView, SessionView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { can } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/hooks";
-import { useReauth } from "@/components/Reauth";
-import dialogStyles from "@/components/Dialog.module.css";
+import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
+import { AssignOwnerDialog, DeleteObjectDialog } from "./ObjectDialogs";
+import { ObjectDrawer } from "./ObjectDrawer";
+import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, typeLabel } from "./objectLabels";
+import css from "./objects.module.css";
 
-const OBJECT_TYPES = ["well", "wellbore", "log", "mudLog", "trajectory"] as const;
+type Target = Pick<ObjectView, "object_type" | "uid" | "uid_well" | "uid_wellbore">;
 
-/** Nombres en español para los tipos WITSML; el valor técnico sigue siendo el de la API. */
-const OBJECT_TYPE_LABELS: Record<string, string> = {
-  well: "Pozo",
-  wellbore: "Pozo lateral",
-  log: "Registro",
-  mudLog: "Registro de lodo",
-  trajectory: "Trayectoria",
-};
+const FILTER_KEYS = ["type", "q", "owner", "well", "wellbore", "growing"] as const;
+const BASE_LIMIT = 200;
+const MAX_LIMIT = 1000;
 
-function objectPath(
-  type: string,
-  uid: string,
-  uidWell?: string | null,
-  uidWellbore?: string | null,
-  action = "",
-) {
-  const params = new URLSearchParams();
-  if (uidWell) params.set("uid_well", uidWell);
-  if (uidWellbore) params.set("uid_wellbore", uidWellbore);
-  const query = params.toString();
-  return `/objects/${encodeURIComponent(type)}/${encodeURIComponent(uid)}${action}${query ? `?${query}` : ""}`;
+function byName(a: { name: string | null; uid: string }, b: { name: string | null; uid: string }) {
+  return (a.name || a.uid).localeCompare(b.name || b.uid, "es", {
+    sensitivity: "base",
+  });
+}
+
+const NARROW_QUERY = "(max-width: 760px)";
+
+/** En pantallas angostas la tabla muestra menos columnas (se decide aquí, no con CSS,
+    para que las celdas no se desacomoden respecto a los encabezados). */
+function useNarrowScreen(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
 }
 
 export default function ObjectsPage() {
-  const { runWithReauth } = useReauth();
-  const [objectType, setObjectType] = useState<string>("well");
-  const [uidWell, setUidWell] = useState("");
-  const [uidWellbore, setUidWellbore] = useState("");
-  const [name, setName] = useState("");
-  const [queryPath, setQueryPath] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const type = params.get("type") ?? "all";
+  const q = params.get("q") ?? "";
+  const owner = params.get("owner") ?? "";
+  const well = params.get("well") ?? "";
+  const wellbore = params.get("wellbore") ?? "";
+  const growing = params.get("growing") ?? "";
+  const sort = params.get("sort") === "name" ? "name" : "recent";
+  const limit = params.get("limit") === String(MAX_LIMIT) ? MAX_LIMIT : BASE_LIMIT;
+  const selected = parseObjectKey(params.get("obj"));
 
   const profile = useApiQuery<SessionView>("/profile");
-  const canCreate = can(profile.data, "admin.objects.write");
+  const canWrite = can(profile.data, "admin.objects.write");
   const canDelete = can(profile.data, "admin.objects.delete");
-  const canAssign = canCreate;
-  const accounts = useApiQuery<ServiceAccountView[]>(canCreate ? "/service-accounts" : null);
-  const accountName = new Map((accounts.data ?? []).map((account) => [account.id, account.name]));
-  const wellOptions = useApiQuery<ObjectView[]>(
-    canCreate ? "/objects?objectType=well&limit=1000" : null,
+  const canAudit = can(profile.data, "admin.audit.read");
+  const linked = profile.data?.linked_service_account ?? null;
+
+  const owners = useApiQuery<ObjectOwnerView[]>("/objects/owners");
+  const ownerNames = useMemo(() => new Map((owners.data ?? []).map((item) => [item.id, item.name])), [owners.data]);
+  const ownerName = useCallback((id: string | null) => (id ? (ownerNames.get(id) ?? id) : "Sin asignar"), [ownerNames]);
+
+  // Catálogos para los selectores de pozo y pozo lateral; también dan nombre a la columna Ubicación.
+  const wells = useApiQuery<ObjectView[]>(
+    `/objects?${new URLSearchParams({ objectType: "well", limit: String(MAX_LIMIT), ...(owner ? { owner } : {}) })}`,
   );
-  const [createType, setCreateType] = useState<"well" | "wellbore">("well");
-  const [createUid, setCreateUid] = useState("");
-  const [createName, setCreateName] = useState("");
-  const [createParent, setCreateParent] = useState("");
-  const [createOwner, setCreateOwner] = useState("");
-  const [assignTarget, setAssignTarget] = useState<ObjectView | null>(null);
-  const [assignOwner, setAssignOwner] = useState("");
-  const [assignBusy, setAssignBusy] = useState(false);
-  const [assignError, setAssignError] = useState<string | null>(null);
-  const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const wellbores = useApiQuery<ObjectView[]>(
+    well
+      ? `/objects?${new URLSearchParams({ objectType: "wellbore", uid_well: well, limit: String(MAX_LIMIT) })}`
+      : null,
+  );
+  const wellNames = useMemo(
+    () => new Map((wells.data ?? []).map((item) => [item.uid.toLowerCase(), item.name || item.uid])),
+    [wells.data],
+  );
+  const wellboreNames = useMemo(
+    () => new Map((wellbores.data ?? []).map((item) => [item.uid.toLowerCase(), item.name || item.uid])),
+    [wellbores.data],
+  );
 
+  // El texto se escribe libre y se aplica tras una pausa, sin botón de buscar.
+  const [text, setText] = useState(q);
+  useEffect(() => setText(q), [q]);
+  useEffect(() => {
+    if (text.trim() === q) return;
+    const timer = window.setTimeout(() => update({ q: text.trim() }), 300);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+
+  const queryPath = useMemo(() => {
+    const search = new URLSearchParams({
+      objectType: type,
+      limit: String(limit),
+      sort: "recent",
+    });
+    if (q) search.set("q", q);
+    if (owner) search.set("owner", owner);
+    if (growing) search.set("growing", growing);
+    if (well) {
+      // Un pozo no tiene pozo padre: para "pozos", el filtro de pozo es el propio uid.
+      if (type === "well") search.set("uid", well);
+      else search.set("uid_well", well);
+    }
+    if (wellbore && type !== "well") {
+      if (type === "wellbore") search.set("uid", wellbore);
+      else search.set("uid_wellbore", wellbore);
+    }
+    return `/objects?${search.toString()}`;
+  }, [type, q, owner, growing, well, wellbore, limit]);
   const results = useApiQuery<ObjectView[]>(queryPath);
-  const [detail, setDetail] = useState<ObjectView | null>(null);
-  const [dependencies, setDependencies] = useState<string[] | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+
+  const rows = useMemo(() => {
+    const items = [...(results.data ?? [])];
+    if (sort === "name") items.sort(byName);
+    return items;
+  }, [results.data, sort]);
+
   const [message, setMessage] = useState<string | null>(null);
-
+  const [assignTarget, setAssignTarget] = useState<ObjectView | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ObjectView | null>(null);
-  const [reason, setReason] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteDependencies, setDeleteDependencies] = useState<string[] | null>(null);
+  const [drawerToken, setDrawerToken] = useState(0);
 
-  function search(event: FormEvent) {
-    event.preventDefault();
-    setDetail(null);
-    setDependencies(null);
-    setActionError(null);
-    const params = new URLSearchParams({ objectType, limit: "200" });
-    if (uidWell.trim()) params.set("uid_well", uidWell.trim());
-    if (uidWellbore.trim()) params.set("uid_wellbore", uidWellbore.trim());
-    if (name.trim()) params.set("name", name.trim());
-    setQueryPath(`/objects?${params.toString()}`);
+  function update(changes: Record<string, string | null>) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        // Cambiar filtros vuelve al lote normal de resultados.
+        if (!("limit" in changes) && Object.keys(changes).some((key) => FILTER_KEYS.includes(key as never))) {
+          next.delete("limit");
+        }
+        return next;
+      },
+      { replace: true },
+    );
   }
 
-  async function inspect(item: ObjectView) {
-    setActionError(null);
-    setDependencies(null);
-    try {
-      const result = await api<ObjectView>(
-        objectPath(item.object_type, item.uid, item.uid_well, item.uid_wellbore),
-      );
-      setDetail(result);
-    } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : "No se pudo cargar el objeto.");
+  function open(item: Target) {
+    update({ obj: objectKey(item) });
+  }
+
+  function close() {
+    update({ obj: null });
+  }
+
+  const hasFilters = FILTER_KEYS.some((key) => key !== "type" && params.get(key)) || type !== "all";
+
+  // Escape cierra el detalle, salvo que haya un diálogo encima.
+  useEffect(() => {
+    if (!selected || assignTarget || deleteTarget) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented) close();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.uid, selected?.object_type, assignTarget, deleteTarget]);
+
+  function showChildren(item: ObjectView) {
+    if (item.object_type === "well") {
+      update({
+        type: "wellbore",
+        well: item.uid,
+        wellbore: null,
+        q: null,
+        growing: null,
+      });
+    } else {
+      update({
+        type: "all",
+        well: item.uid_well,
+        wellbore: item.uid,
+        q: null,
+        growing: null,
+      });
     }
   }
 
-  async function loadDependencies(item: ObjectView) {
-    setActionError(null);
-    try {
-      const result = await api<string[]>(
-        objectPath(item.object_type, item.uid, item.uid_well, item.uid_wellbore, "/dependencies"),
-      );
-      setDetail(item);
-      setDependencies(result);
-    } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : "No se pudieron cargar las dependencias.");
+  function openDependency(parent: ObjectView, type: string, uid: string) {
+    setDeleteTarget(null);
+    if (parent.object_type === "well") {
+      open({
+        object_type: type,
+        uid,
+        uid_well: parent.uid,
+        uid_wellbore: null,
+      });
+    } else {
+      open({
+        object_type: type,
+        uid,
+        uid_well: parent.uid_well,
+        uid_wellbore: parent.uid,
+      });
     }
   }
 
-  async function startDelete(item: ObjectView) {
-    setDeleteTarget(item);
-    setDeleteDependencies(null);
-    setReason("");
-    setConfirmation("");
-    setActionError(null);
-    setMessage(null);
+  async function copy(value: string) {
     try {
-      const result = await api<string[]>(
-        objectPath(item.object_type, item.uid, item.uid_well, item.uid_wellbore, "/dependencies"),
-      );
-      setDeleteDependencies(result);
-    } catch (caught) {
-      setDeleteTarget(null);
-      setActionError(caught instanceof ApiError ? caught.message : "No se pudieron comprobar las dependencias.");
+      await navigator.clipboard.writeText(value);
+      setMessage(`uid ${value} copiado.`);
+    } catch {
+      setMessage(null);
     }
   }
 
-  async function createObject(event: FormEvent) {
-    event.preventDefault();
-    setCreateBusy(true);
-    setCreateError(null);
-    setMessage(null);
-    try {
-      const created = await runWithReauth(() =>
-        api<ObjectView>(`/objects/${createType}`, {
-          method: "POST",
-          body: JSON.stringify({
-            uid: createUid.trim() || null,
-            name: createName.trim(),
-            uid_well: createType === "wellbore" ? createParent : null,
-            owner_id: createOwner,
-          }),
-        }),
-      );
-      setMessage(
-        `${createType === "well" ? "Pozo" : "Pozo lateral"} creado: ${created.name ?? created.uid} (uid ${created.uid}).`,
-      );
-      setCreateUid("");
-      setCreateName("");
-      wellOptions.reload();
-      if (queryPath) results.reload();
-    } catch (caught) {
-      setCreateError(caught instanceof ApiError ? caught.message : "No se pudo crear el objeto.");
-    } finally {
-      setCreateBusy(false);
+  function menuItems(item: ObjectView): ActionMenuItem[] {
+    const items: ActionMenuItem[] = [
+      { label: "Ver detalle", onSelect: () => open(item) },
+      { label: "Copiar uid", onSelect: () => copy(item.uid) },
+    ];
+    if (item.object_type === "well") {
+      items.push({
+        label: "Ver sus pozos laterales",
+        onSelect: () => showChildren(item),
+      });
     }
+    if (item.object_type === "wellbore") {
+      items.push({
+        label: "Ver su contenido",
+        onSelect: () => showChildren(item),
+      });
+    }
+    if (canWrite)
+      items.push({
+        label: "Cambiar cuenta dueña",
+        onSelect: () => setAssignTarget(item),
+      });
+    if (canDelete)
+      items.push({
+        label: "Eliminar",
+        danger: true,
+        onSelect: () => setDeleteTarget(item),
+      });
+    return items;
   }
 
-  function startAssign(item: ObjectView) {
-    setAssignTarget(item);
-    setAssignOwner(item.owner_id ?? "");
-    setAssignError(null);
-    setActionError(null);
-    setMessage(null);
-  }
-
-  async function assign(event: FormEvent) {
-    event.preventDefault();
-    if (!assignTarget || !assignOwner) return;
-    setAssignBusy(true);
-    setAssignError(null);
-    try {
-      const updated = await runWithReauth(() =>
-        api<ObjectView>(`/objects/${assignTarget.object_type}/owner`, {
-          method: "POST",
-          body: JSON.stringify({
-            uid: assignTarget.uid,
-            uid_well: assignTarget.uid_well,
-            uid_wellbore: assignTarget.uid_wellbore,
-            owner_id: assignOwner,
-          }),
-        }),
-      );
-      setMessage(
-        `Objeto ${updated.uid} asignado a ${accountName.get(assignOwner) ?? "la cuenta indicada"}. Los pozos laterales y registros de ese pozo se movieron con él.`,
-      );
-      setAssignTarget(null);
-      results.reload();
-    } catch (caught) {
-      setAssignError(caught instanceof ApiError ? caught.message : "No se pudo asignar el objeto.");
-    } finally {
-      setAssignBusy(false);
-    }
-  }
-
-  async function remove(event: FormEvent) {
-    event.preventDefault();
-    if (!deleteTarget || !deleteDependencies || deleteDependencies.length > 0) return;
-    setDeleteBusy(true);
-    setActionError(null);
-    try {
-      const result = await runWithReauth(() =>
-        api<MessageView>(
-        objectPath(deleteTarget.object_type, deleteTarget.uid, deleteTarget.uid_well, deleteTarget.uid_wellbore, "/delete"),
-        {
-          method: "POST",
-          body: JSON.stringify({ reason, confirmation }),
-        },
-        ),
-      );
-      setMessage(result.message);
-      setDeleteTarget(null);
-      setDetail(null);
-      setDependencies(null);
-      results.reload();
-    } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : "No se pudo eliminar el objeto.");
-    } finally {
-      setDeleteBusy(false);
-    }
-  }
+  const showType = type === "all";
+  // Con el detalle abierto, la ubicación ya se ve ahí: la tabla deja sitio a lo demás.
+  const narrow = useNarrowScreen();
+  const showPlace = !selected && !narrow;
+  const showChanged = !narrow;
+  const columns = 3 + (showPlace ? 1 : 0) + (showChanged ? 1 : 0);
+  const capped = (results.data?.length ?? 0) >= limit;
 
   return (
-    <div className={styles.stack}>
+    <div className={[styles.stack, selected ? css.withDrawer : ""].join(" ")}>
       <PageHeader
         title="Objetos WITSML"
-        description="Inventario de pozos, sondeos, registros y trayectorias. El borrado nunca es en cascada."
-        actions={<StatusBadge status="neutral" label={OBJECT_TYPE_LABELS[objectType] ?? objectType} />}
+        description="Pozos, pozos laterales, registros y trayectorias guardados en el Store. Seleccione una fila para ver su detalle."
+        actions={
+          canWrite ? (
+            <Link className={css.primaryLink} href="/admin/objects/new">
+              Crear objeto
+            </Link>
+          ) : null
+        }
       />
 
-      {profile.data?.linked_service_account ? (
+      {linked ? (
         <Alert tone="ok">
-          Viendo datos de la cuenta de servicio <strong>{profile.data.linked_service_account}</strong>. Solo lectura, y solo los objetos de esa cuenta.
+          Viendo los objetos de la cuenta de servicio <strong>{linked}</strong>. Solo lectura.
         </Alert>
       ) : null}
       {message ? <Alert tone="ok">{message}</Alert> : null}
-      {actionError ? <Alert>{actionError}</Alert> : null}
-      {results.error ? <Alert>{results.error.message}</Alert> : null}
 
-      <Card>
-        <form className={styles.form} onSubmit={search}>
-          <div className={styles.formRow}>
-            <Field label="Tipo de objeto" htmlFor="object-type">
-              <Select
-                id="object-type"
-                value={objectType}
-                onChange={(event) => setObjectType(event.target.value)}
+      <section className={css.filters} aria-label="Filtros">
+        <div className={css.searchRow}>
+          <label className={css.search}>
+            <span className={css.visuallyHidden}>Buscar por nombre o uid</span>
+            <Input
+              type="search"
+              placeholder="Buscar por nombre o uid…"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+          <div className={css.segmented} role="radiogroup" aria-label="Tipo de objeto">
+            {["all", ...OBJECT_TYPES].map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={type === value}
+                onClick={() =>
+                  update({
+                    type: value === "all" ? null : value,
+                    // Un pozo lateral solo aplica a objetos que viven dentro de él.
+                    ...(value === "well" ? { wellbore: null } : {}),
+                  })
+                }
               >
-                {OBJECT_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {OBJECT_TYPE_LABELS[type]}
+                {value === "all" ? "Todos" : typeLabel(value, true)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className={css.filterRow}>
+          {!linked ? (
+            <Field label="Cuenta dueña" htmlFor="filter-owner">
+              <Select
+                id="filter-owner"
+                value={owner}
+                onChange={(event) =>
+                  update({
+                    owner: event.target.value,
+                    well: null,
+                    wellbore: null,
+                  })
+                }
+              >
+                <option value="">Todas las cuentas</option>
+                <option value="none">Sin asignar</option>
+                {(owners.data ?? []).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.enabled ? "" : " (deshabilitada)"}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field label="Pozo (uidWell)" htmlFor="object-well" hint="Opcional. Limita la búsqueda a un pozo.">
-              <Input
-                id="object-well"
-                value={uidWell}
-                onChange={(event) => setUidWell(event.target.value)}
-              />
-            </Field>
-            <Field label="Pozo lateral (uidWellbore)" htmlFor="object-wellbore" hint="Opcional.">
-              <Input
-                id="object-wellbore"
-                value={uidWellbore}
-                onChange={(event) => setUidWellbore(event.target.value)}
-              />
-            </Field>
-            <Field label="Nombre" htmlFor="object-name">
-              <Input
-                id="object-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Field>
-          </div>
-          <div className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={results.loading}>
-              {results.loading ? "Buscando…" : "Buscar objetos"}
+          ) : null}
+          <Field label="Pozo" htmlFor="filter-well">
+            <Select
+              id="filter-well"
+              value={well}
+              onChange={(event) => update({ well: event.target.value, wellbore: null })}
+            >
+              <option value="">Todos los pozos</option>
+              {[...(wells.data ?? [])].sort(byName).map((item) => (
+                <option key={`${item.owner_id}:${item.uid}`} value={item.uid}>
+                  {item.name ? `${item.name} · ${item.uid}` : item.uid}
+                </option>
+              ))}
+              {well && !wellNames.has(well.toLowerCase()) ? <option value={well}>{well}</option> : null}
+            </Select>
+          </Field>
+          <Field label="Pozo lateral" htmlFor="filter-wellbore">
+            <Select
+              id="filter-wellbore"
+              value={wellbore}
+              disabled={!well || type === "well"}
+              onChange={(event) => update({ wellbore: event.target.value })}
+            >
+              <option value="">{well ? "Todos sus pozos laterales" : "Elija antes un pozo"}</option>
+              {[...(wellbores.data ?? [])].sort(byName).map((item) => (
+                <option key={item.uid} value={item.uid}>
+                  {item.name ? `${item.name} · ${item.uid}` : item.uid}
+                </option>
+              ))}
+              {wellbore && !wellboreNames.has(wellbore.toLowerCase()) ? (
+                <option value={wellbore}>{wellbore}</option>
+              ) : null}
+            </Select>
+          </Field>
+          <Field label="Crecimiento" htmlFor="filter-growing">
+            <Select id="filter-growing" value={growing} onChange={(event) => update({ growing: event.target.value })}>
+              <option value="">Cualquiera</option>
+              <option value="true">En crecimiento</option>
+              <option value="false">Estables</option>
+            </Select>
+          </Field>
+          {hasFilters ? (
+            <Button
+              variant="ghost"
+              className={css.clear}
+              onClick={() => {
+                setText("");
+                update({
+                  type: null,
+                  q: null,
+                  owner: null,
+                  well: null,
+                  wellbore: null,
+                  growing: null,
+                });
+              }}
+            >
+              Limpiar filtros
+            </Button>
+          ) : null}
+        </div>
+      </section>
+
+      <section className={css.results} aria-labelledby="results-title">
+        <div className={css.resultsHead}>
+          <h2 id="results-title">
+            {results.loading && !results.data
+              ? "Buscando…"
+              : `${rows.length}${capped ? "+" : ""} ${rows.length === 1 ? "objeto" : "objetos"}`}
+          </h2>
+          <div className={css.resultsTools}>
+            <label className={css.sortLabel}>
+              Ordenar por
+              <Select
+                value={sort}
+                onChange={(event) =>
+                  update({
+                    sort: event.target.value === "name" ? "name" : null,
+                  })
+                }
+              >
+                <option value="recent">Último cambio</option>
+                <option value="name">Nombre</option>
+              </Select>
+            </label>
+            <Button size="sm" variant="ghost" onClick={results.reload} disabled={results.loading}>
+              {results.loading ? "Actualizando…" : "Actualizar"}
             </Button>
           </div>
-        </form>
-      </Card>
+        </div>
 
-      {canCreate ? (
-        <Card>
-          <Section
-            title="Crear pozo o pozo lateral"
-            description="Alta directa en el Store, con las mismas validaciones XSD que WMLS_AddToStore. Requiere reautenticación y queda auditada."
-          >
-            {createError ? <Alert>{createError}</Alert> : null}
-            <form className={styles.form} onSubmit={createObject}>
-              <div className={styles.formRow}>
-                <Field label="Tipo" htmlFor="create-type">
-                  <Select
-                    id="create-type"
-                    value={createType}
-                    onChange={(event) => setCreateType(event.target.value as "well" | "wellbore")}
-                  >
-                    <option value="well">Pozo</option>
-                    <option value="wellbore">Pozo lateral (wellbore)</option>
-                  </Select>
-                </Field>
-                <Field label="Cuenta dueña" htmlFor="create-owner" hint="Cuenta de servicio que verá y modificará el objeto.">
-                  <Select
-                    id="create-owner"
-                    required
-                    value={createOwner}
-                    onChange={(event) => {
-                      setCreateOwner(event.target.value);
-                      setCreateParent("");
-                    }}
-                  >
-                    <option value="">Seleccione una cuenta…</option>
-                    {(accounts.data ?? []).map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                {createType === "wellbore" ? (
-                  <Field label="Pozo padre" htmlFor="create-parent" hint="Pozo de la cuenta dueña al que pertenece el pozo lateral.">
-                    <Select
-                      id="create-parent"
-                      value={createParent}
-                      onChange={(event) => setCreateParent(event.target.value)}
+        <div className={styles.tableWrap}>
+          <table className={[styles.table, css.objectsTable, showPlace ? "" : css.compactTable].join(" ")}>
+            <colgroup>
+              <col className={css.colObject} />
+              {showPlace ? <col className={css.colPlace} /> : null}
+              <col className={css.colOwner} />
+              {showChanged ? <col className={css.colChanged} /> : null}
+              <col className={css.colActions} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Objeto</th>
+                {showPlace ? <th scope="col">Ubicación</th> : null}
+                <th scope="col">Cuenta dueña</th>
+                {showChanged ? <th scope="col">Último cambio</th> : null}
+                <th scope="col">
+                  <span className={css.visuallyHidden}>Acciones</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length > 0 ? (
+                rows.map((item) => {
+                  const key = objectKey(item);
+                  const isSelected = selected !== null && objectKey(selected) === key;
+                  // Un pozo es la raíz: su uid_well es él mismo.
+                  const wellLabel =
+                    item.object_type !== "well" && item.uid_well
+                      ? (wellNames.get(item.uid_well.toLowerCase()) ?? item.uid_well)
+                      : null;
+                  const wellboreLabel = item.uid_wellbore
+                    ? (wellboreNames.get(item.uid_wellbore.toLowerCase()) ?? item.uid_wellbore)
+                    : null;
+                  return (
+                    <tr
+                      key={`${item.owner_id}:${key}`}
+                      className={isSelected ? css.selectedRow : undefined}
+                      onClick={(event) => {
+                        // Los clics en botones o menús de la fila no abren el detalle.
+                        if ((event.target as HTMLElement).closest("button, a, [role='menu']")) return;
+                        open(item);
+                      }}
                     >
-                      <option value="">Seleccione un pozo…</option>
-                      {(wellOptions.data ?? []).filter((well) => well.owner_id === createOwner).map((well) => (
-                        <option key={well.uid} value={well.uid}>
-                          {well.name ?? well.uid}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                ) : null}
-                <Field label="Nombre" htmlFor="create-name">
-                  <Input
-                    id="create-name"
-                    required
-                    maxLength={64}
-                    value={createName}
-                    onChange={(event) => setCreateName(event.target.value)}
-                  />
-                </Field>
-                <Field label="UID (opcional)" htmlFor="create-uid" hint="Si se omite, el sistema asigna uno.">
-                  <Input
-                    id="create-uid"
-                    maxLength={64}
-                    value={createUid}
-                    onChange={(event) => setCreateUid(event.target.value)}
-                  />
-                </Field>
-              </div>
-              <div className={styles.actions}>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={createBusy || !createOwner || (createType === "wellbore" && !createParent)}
-                >
-                  {createBusy ? "Creando…" : "Crear"}
-                </Button>
-              </div>
-            </form>
-          </Section>
-        </Card>
+                      <td>
+                        <button
+                          type="button"
+                          className={css.rowTitle}
+                          aria-pressed={isSelected}
+                          onClick={() => open(item)}
+                          title={item.name || item.uid}
+                        >
+                          {item.name || item.uid}
+                        </button>
+                        <div className={css.rowMeta}>
+                          {showType ? <span className={css.typeTag}>{typeLabel(item.object_type)}</span> : null}
+                          <code title={item.uid}>{item.uid}</code>
+                          {item.growing ? <span className={css.growing}>En crecimiento</span> : null}
+                        </div>
+                      </td>
+                      {showPlace ? (
+                        <td>
+                          {wellLabel ? (
+                            <div className={css.place}>
+                              <span title={item.uid_well ?? undefined}>{wellLabel}</span>
+                              {wellboreLabel ? (
+                                <span className={css.placeChild} title={item.uid_wellbore ?? undefined}>
+                                  {wellboreLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className={styles.faint}>Raíz de la jerarquía</span>
+                          )}
+                        </td>
+                      ) : null}
+                      <td className={css.ellipsis} title={ownerName(item.owner_id)}>
+                        {item.owner_id ? ownerName(item.owner_id) : <span className={css.warnText}>Sin asignar</span>}
+                      </td>
+                      {showChanged ? (
+                        <td className={css.ellipsis} title={formatDateTime(item.changed_at)}>
+                          <span className={css.changed}>{relativeTime(item.changed_at)}</span>
+                        </td>
+                      ) : null}
+                      <td className={css.actionsCell}>
+                        <ActionMenu label="Acciones" subject={item.name || item.uid} items={menuItems(item)} />
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <QueryEmptyRow
+                  colSpan={columns}
+                  query={results}
+                  onRetry={results.reload}
+                  empty={
+                    hasFilters
+                      ? "Ningún objeto coincide con estos filtros."
+                      : canWrite
+                        ? "Todavía no hay objetos. Cree un pozo o espere a que una cuenta los envíe por WITSML."
+                        : "Todavía no hay objetos."
+                  }
+                />
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {capped ? (
+          <p className={css.capNote}>
+            Se muestran los {limit} cambios más recientes.{" "}
+            {limit < MAX_LIMIT ? (
+              <button type="button" className={css.linkButton} onClick={() => update({ limit: String(MAX_LIMIT) })}>
+                Mostrar hasta {MAX_LIMIT}
+              </button>
+            ) : (
+              "Afine la búsqueda para ver el resto."
+            )}
+          </p>
+        ) : null}
+      </section>
+
+      {selected ? (
+        <ObjectDrawer
+          target={selected}
+          refreshToken={drawerToken}
+          ownerName={ownerName}
+          canWrite={canWrite}
+          canDelete={canDelete}
+          canAudit={canAudit}
+          onClose={close}
+          onOpen={open}
+          onAssign={setAssignTarget}
+          onDelete={setDeleteTarget}
+          onShowChildren={showChildren}
+        />
       ) : null}
 
-      <div className={styles.split}>
-        <Card>
-          <Section
-            title="Resultados"
-            description="Máximo 200 objetos por consulta; el alcance por pozo se aplica automáticamente."
-          >
-            {results.loading ? (
-              <Spinner />
-            ) : (
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>uid</th>
-                      <th>Nombre</th>
-                      <th>Jerarquía</th>
-                      <th>Cuenta dueña</th>
-                      <th>Cambiado</th>
-                      <th>Estado</th>
-                      <th>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {results.data && results.data.length > 0 ? (
-                      results.data.map((item) => (
-                        <tr key={`${item.object_type}:${item.uid}:${item.uid_well ?? ""}`}>
-                          <td className={styles.wrap}>
-                            <code>{item.uid}</code>
-                          </td>
-                          <td>{item.name || "—"}</td>
-                          <td className={styles.faint}>
-                            {item.uid_well ? `pozo ${item.uid_well}` : "—"}
-                            {item.uid_wellbore ? ` · sondeo ${item.uid_wellbore}` : ""}
-                          </td>
-                          <td>
-                            {item.owner_id ? (
-                              accountName.get(item.owner_id) ?? item.owner_id
-                            ) : (
-                              <StatusBadge status="warn" label="Sin asignar" />
-                            )}
-                          </td>
-                          <td className={styles.faint}>{formatDateTime(item.changed_at)}</td>
-                          <td>
-                            <StatusBadge
-                              status={item.growing ? "warn" : "neutral"}
-                              label={item.growing ? "En crecimiento" : "Estable"}
-                            />
-                          </td>
-                          <td>
-                            <div className={styles.actions}>
-                              <Button size="sm" onClick={() => inspect(item)}>
-                                Ver
-                              </Button>
-                              <ActionMenu
-                                label="Más acciones"
-                                subject={item.name || item.uid}
-                                items={[
-                                  { label: "Ver dependencias", onSelect: () => loadDependencies(item) },
-                                  ...(canAssign
-                                    ? [{ label: "Asignar cuenta dueña", onSelect: () => startAssign(item) }]
-                                    : []),
-                                  ...(canDelete
-                                    ? [{ label: "Eliminar objeto", danger: true, onSelect: () => startDelete(item) }]
-                                    : []),
-                                ]}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <QueryEmptyRow
-                        colSpan={7}
-                        query={results}
-                        empty={queryPath ? "Sin resultados para los filtros indicados." : "Ejecute una búsqueda para listar objetos."}
-                      />
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-        </Card>
-
-        <Card>
-          <Section title="Detalle">
-            {detail ? (
-              <dl className={styles.detailsGrid}>
-                <dt>Tipo</dt>
-                <dd>{OBJECT_TYPE_LABELS[detail.object_type] ?? detail.object_type}</dd>
-                <dt>uid</dt>
-                <dd className={styles.wrap}>{detail.uid}</dd>
-                <dt>Nombre</dt>
-                <dd>{detail.name || "—"}</dd>
-                <dt>uidWell</dt>
-                <dd className={styles.wrap}>{detail.uid_well || "—"}</dd>
-                <dt>uidWellbore</dt>
-                <dd className={styles.wrap}>{detail.uid_wellbore || "—"}</dd>
-                <dt>Cuenta dueña</dt>
-                <dd>{detail.owner_id ? accountName.get(detail.owner_id) ?? detail.owner_id : "Sin asignar"}</dd>
-                <dt>Creado</dt>
-                <dd>{formatDateTime(detail.created_at)}</dd>
-                <dt>Cambiado</dt>
-                <dd>{formatDateTime(detail.changed_at)}</dd>
-                <dt>En crecimiento</dt>
-                <dd>{detail.growing ? "Sí" : "No"}</dd>
-                <dt>Dependencias</dt>
-                <dd>
-                  {dependencies ? <Tags values={dependencies} /> : <span className={styles.faint}>Pulse “Dependencias”.</span>}
-                </dd>
-              </dl>
-            ) : (
-              <p className={styles.muted}>Seleccione “Ver” en un objeto para inspeccionar su detalle.</p>
-            )}
-          </Section>
-        </Card>
-      </div>
-
       {assignTarget ? (
-        <ModalDialog
-          titleId="assign-object-title"
-          descriptionId="assign-object-description"
-          role="dialog"
-          busy={assignBusy}
+        <AssignOwnerDialog
+          target={assignTarget}
+          owners={owners.data ?? []}
           onClose={() => setAssignTarget(null)}
-        >
-          <h2 id="assign-object-title" className={dialogStyles.title}>
-            Asignar {assignTarget.uid} a una cuenta
-          </h2>
-          <p id="assign-object-description" className={dialogStyles.text}>
-            El objeto y sus pozos laterales, registros y trayectorias se mueven a la cuenta elegida. Si esa cuenta ya tiene un objeto con el mismo uid, la operación se rechaza.
-          </p>
-          <form className={dialogStyles.form} onSubmit={assign}>
-            <Field label="Cuenta dueña" htmlFor="assign-owner">
-              <Select
-                id="assign-owner"
-                data-initial-focus
-                required
-                value={assignOwner}
-                onChange={(event) => setAssignOwner(event.target.value)}
-              >
-                <option value="">Seleccione una cuenta…</option>
-                {(accounts.data ?? []).map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {assignError ? <Alert>{assignError}</Alert> : null}
-            <div className={dialogStyles.actions}>
-              <Button variant="ghost" onClick={() => setAssignTarget(null)} disabled={assignBusy}>
-                Cancelar
-              </Button>
-              <Button type="submit" variant="primary" disabled={assignBusy || !assignOwner}>
-                {assignBusy ? "Asignando…" : "Asignar"}
-              </Button>
-            </div>
-          </form>
-        </ModalDialog>
+          onDone={(updated, name) => {
+            setAssignTarget(null);
+            setMessage(`${typeLabel(updated.object_type)} ${updated.name || updated.uid} ahora pertenece a ${name}.`);
+            results.reload();
+            wells.reload();
+            setDrawerToken((value) => value + 1);
+          }}
+        />
       ) : null}
 
       {deleteTarget ? (
-        <ModalDialog
-          titleId="delete-object-title"
-          descriptionId="delete-object-description"
-          role="alertdialog"
-          tone="danger"
-          busy={deleteBusy}
+        <DeleteObjectDialog
+          target={deleteTarget}
           onClose={() => setDeleteTarget(null)}
-        >
-          <h2 id="delete-object-title" className={dialogStyles.title}>
-            Eliminar {(OBJECT_TYPE_LABELS[deleteTarget.object_type] ?? deleteTarget.object_type).toLowerCase()} {deleteTarget.uid}
-          </h2>
-          <p id="delete-object-description" className={dialogStyles.text}>
-            El objeto se marca como eliminado, no se borra físicamente. Queda registrado en ChangeLog. Para confirmar, escriba su uid completo.
-          </p>
-          {deleteDependencies === null ? (
-            <p className={dialogStyles.text}>Comprobando dependencias…</p>
-          ) : deleteDependencies.length > 0 ? (
-            <div className={dialogStyles.text}>
-              <p>
-                No se puede eliminar mientras existan objetos que dependen de este. Elimine primero estos {deleteDependencies.length} objeto(s):
-              </p>
-              <Tags values={deleteDependencies} />
-              <div className={dialogStyles.actions}>
-                <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
-                  Cerrar
-                </Button>
-              </div>
-            </div>
-          ) : (
-          <form className={dialogStyles.form} onSubmit={remove}>
-            <Field label="Motivo" htmlFor="delete-reason" hint="Mínimo 5 caracteres.">
-              <Input
-                id="delete-reason"
-                data-initial-focus
-                required
-                minLength={5}
-                maxLength={500}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-            <Field label="uid del objeto" htmlFor="delete-confirmation" hint={`Escriba exactamente: ${deleteTarget.uid}`}>
-              <Input
-                id="delete-confirmation"
-                required
-                value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
-              />
-            </Field>
-            <div className={dialogStyles.actions}>
-              <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="danger"
-                disabled={deleteBusy || confirmation !== deleteTarget.uid || reason.trim().length < 5}
-              >
-                {deleteBusy ? "Eliminando…" : "Eliminar objeto"}
-              </Button>
-            </div>
-          </form>
-          )}
-        </ModalDialog>
+          onOpenDependency={(type, uid) => openDependency(deleteTarget, type, uid)}
+          onDone={(text) => {
+            const removed = deleteTarget;
+            setDeleteTarget(null);
+            setMessage(`${typeLabel(removed.object_type)} ${removed.name || removed.uid}: ${text}`);
+            if (selected && objectKey(selected) === objectKey(removed)) close();
+            results.reload();
+            if (removed.object_type === "well") wells.reload();
+            setDrawerToken((value) => value + 1);
+          }}
+        />
       ) : null}
     </div>
   );
