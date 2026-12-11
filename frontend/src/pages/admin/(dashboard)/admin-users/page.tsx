@@ -1,18 +1,12 @@
 import { permissionLabel } from "@/lib/permissions";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@/components/navigation";
-import {
-  Alert,
-  Button,
-  Card,
-  Field,
-  Input,
-  PageHeader,
-  Select,
-  Spinner,
-  StatusBadge,
-} from "@/components/ui";
-import { PermissionChecks, QueryEmptyRow, Section, Tags } from "@/components/dashboard";
+import { Alert, Button, Card, Field, Input, PageHeader, Select, Spinner, StatusBadge } from "@/components/ui";
+import { PermissionChecks, QueryEmptyRow } from "@/components/dashboard";
+import { ActionMenu } from "@/components/ActionMenu";
+import { ModalDialog } from "@/components/Dialog";
+import dialogStyles from "@/components/Dialog.module.css";
+import { roleDescription } from "@/lib/labels";
 import {
   ApiError,
   api,
@@ -28,6 +22,7 @@ import { useApiQuery } from "@/lib/hooks";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useReauth } from "@/components/Reauth";
 import styles from "../dashboard.module.css";
+import views from "../views.module.css";
 
 const HUMAN_ROLES = [
   { value: "superadministrador", label: "Superadministrador" },
@@ -83,15 +78,10 @@ export default function AdminUsersPage() {
   const [editBusy, setEditBusy] = useState(false);
 
   const selected = users.data?.find((user) => user.id === selectedId) ?? null;
-  // El panel de edición está al final de la página: al elegir una cuenta se desplaza hasta él.
-  const editRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (selectedId) editRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [selectedId]);
+  const [inviting, setInviting] = useState(false);
+  const [showAllUserSessions, setShowAllUserSessions] = useState(false);
   const permissionNames = (permissions.data ?? []).map((item) => item.name);
-  const userSessions = useApiQuery<ProfileSessionView[]>(
-    selected ? `/admin-users/${selected.id}/sessions` : null,
-  );
+  const userSessions = useApiQuery<ProfileSessionView[]>(selected ? `/admin-users/${selected.id}/sessions` : null);
 
   useEffect(() => {
     if (!selected) return;
@@ -119,6 +109,7 @@ export default function AdminUsersPage() {
         }),
       );
       setInvitation(result);
+      setInviting(false);
       setInviteEmail("");
       setInvitePermissions([]);
       users.reload();
@@ -200,9 +191,7 @@ export default function AdminUsersPage() {
     setUserSessionError(null);
     setUserSessionMessage(null);
     try {
-      await runWithReauth(() =>
-        api(`/admin-users/${selected.id}/sessions/${reference}`, { method: "DELETE" }),
-      );
+      await runWithReauth(() => api(`/admin-users/${selected.id}/sessions/${reference}`, { method: "DELETE" }));
       setUserSessionMessage("Sesión cerrada. Se avisó al usuario por correo.");
       userSessions.reload();
     } catch (caught) {
@@ -311,6 +300,7 @@ export default function AdminUsersPage() {
         }),
       );
       users.reload();
+      setSelectedId(null);
     } catch (caught) {
       setEditError(caught instanceof ApiError ? caught.message : "No se pudo actualizar el usuario.");
     } finally {
@@ -318,26 +308,36 @@ export default function AdminUsersPage() {
     }
   }
 
+  const otherSessions = (userSessions.data ?? []).filter((item) => !item.current);
+
   return (
     <div className={styles.stack}>
       <PageHeader
-        title="Usuarios administrativos"
-        description="Cuentas humanas con roles fijos o permisos delegados. Las invitaciones son de un solo uso."
-        actions={<StatusBadge status="neutral" label={users.loading ? "Cargando…" : `${users.data?.length ?? 0} usuarios`} />}
+        title="Usuarios"
+        description="Personas que entran a este panel. Se invitan por correo y cada una tiene un rol."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => {
+              setInviteError(null);
+              setInviting(true);
+            }}
+          >
+            Invitar persona
+          </Button>
+        }
       />
 
       {users.error ? <Alert>{users.error.message}</Alert> : null}
 
       {invitation ? (
         <Alert tone="ok">
-          Invitación generada para <strong>{invitation.email}</strong> (vence {formatDateTime(invitation.expires_at)}).
+          Invitación para <strong>{invitation.email}</strong>, vence {formatDateTime(invitation.expires_at)}.
           {invitation.token ? (
             <>
-              {" "}Enlace de desarrollo:{" "}
-              <a href={`/admin/accept-invitation?token=${encodeURIComponent(invitation.token)}`}>
-                aceptar invitación
-              </a>
-              <code className={styles.secret}>{invitation.token}</code>
+              {" "}
+              Entorno de desarrollo:{" "}
+              <a href={`/admin/accept-invitation?token=${encodeURIComponent(invitation.token)}`}>abrir el enlace</a>.
             </>
           ) : (
             " Se envió por correo."
@@ -345,389 +345,374 @@ export default function AdminUsersPage() {
         </Alert>
       ) : null}
 
-      <div className={styles.split}>
-        <Card>
-          <Section
-            title="Cuentas"
-            description="Seleccione una cuenta para editar su rol, estado y permisos delegados."
-            actions={<Button size="sm" variant="ghost" onClick={users.reload}>Actualizar</Button>}
-          >
-            {users.loading ? (
-              <Spinner />
-            ) : (
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>Nombre</th>
-                      <th>Correo</th>
-                      <th>Rol</th>
-                      <th>Estado</th>
-                      <th>Último acceso</th>
-                      <th>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.data && users.data.length > 0 ? (
-                      users.data.map((user) => (
-                        <tr key={user.id}>
-                          <td>
-                            <strong>{user.display_name}</strong>
-                            {user.must_change_password ? (
-                              <div className={styles.faint}>Debe cambiar contraseña</div>
-                            ) : null}
-                          </td>
-                          <td className={styles.wrap}>{user.email}</td>
-                          <td>{roleLabel(user.role)}</td>
-                          <td>
-                            <StatusBadge
-                              status={user.enabled ? "ok" : "danger"}
-                              label={user.enabled ? "Activo" : "Deshabilitado"}
-                            />
-                          </td>
-                          <td className={styles.faint}>{formatDateTime(user.last_login_at)}</td>
-                          <td>
-                            <Button size="sm" onClick={() => setSelectedId(user.id)}>
-                              Editar
-                            </Button>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <QueryEmptyRow colSpan={6} query={users} empty="No hay usuarios administrativos." />
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-        </Card>
-
-        <Card>
-          <Section
-            title="Nueva cuenta"
-            description={
-              accountKind === "persona"
-                ? "Se envía una invitación por correo. El enlace vence automáticamente."
-                : "Las cuentas de servicio las usan programas, no personas."
-            }
-          >
-            <fieldset className={styles.form} style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend className={styles.groupLabel}>Tipo de cuenta</legend>
-              <label className={styles.faint} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <input
-                  type="radio"
-                  name="account-kind"
-                  checked={accountKind === "persona"}
-                  onChange={() => setAccountKind("persona")}
-                />
-                Persona (entra a la aplicación web)
-              </label>
-              <label className={styles.faint} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <input
-                  type="radio"
-                  name="account-kind"
-                  checked={accountKind === "servicio"}
-                  onChange={() => setAccountKind("servicio")}
-                />
-                Cuenta de servicio (usa un programa)
-              </label>
-            </fieldset>
-            {accountKind === "servicio" ? (
-              <div className={styles.form}>
-                <p className={styles.faint}>
-                  Se crean en su propia pantalla, donde se define el acceso y la credencial.
-                </p>
-                <div className={styles.actions}>
-                  <Link href="/admin/service-accounts" className={styles.quickLink}>
-                    Ir a cuentas de servicio
-                  </Link>
-                </div>
-              </div>
-            ) : null}
-            {accountKind === "persona" ? (
-            <>
-            {inviteError ? <Alert>{inviteError}</Alert> : null}
-            <form className={styles.form} onSubmit={invite}>
-              <Field label="Correo" htmlFor="invite-email">
-                <Input
-                  id="invite-email"
-                  type="email"
-                  required
-                  value={inviteEmail}
-                  onChange={(event) => setInviteEmail(event.target.value)}
-                />
-              </Field>
-              <Field label="Rol" htmlFor="invite-role">
-                <Select
-                  id="invite-role"
-                  value={inviteRole}
-                  onChange={(event) => setInviteRole(event.target.value)}
-                >
-                  {HUMAN_ROLES.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              {inviteRole === "administrador" ? (
-                <div>
-                  <span className={styles.groupLabel}>Permisos delegados</span>
-                  <PermissionChecks
-                    options={permissionNames}
-                    selected={invitePermissions}
-                    onChange={setInvitePermissions}
-                  />
-                </div>
-              ) : null}
-              <Button type="submit" variant="primary" disabled={inviteBusy}>
-                {inviteBusy ? "Invitando…" : "Crear invitación"}
-              </Button>
-            </form>
-            </>
-            ) : null}
-          </Section>
-        </Card>
-      </div>
+      <Card>
+        <div className={styles.stack}>
+          <div className={views.toolbar}>
+            <h2>
+              {users.loading && !users.data
+                ? "Cargando…"
+                : `${users.data?.length ?? 0} ${users.data?.length === 1 ? "persona" : "personas"}`}
+            </h2>
+            <Button size="sm" variant="ghost" onClick={users.reload} disabled={users.loading}>
+              Actualizar
+            </Button>
+          </div>
+          {users.loading && !users.data ? (
+            <Spinner />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={[styles.table, views.fixedTable].join(" ")}>
+                <colgroup>
+                  <col style={{ width: "38%" }} />
+                  <col style={{ width: "24%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "22%" }} />
+                  <col style={{ width: "96px" }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">Persona</th>
+                    <th scope="col">Rol</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Último acceso</th>
+                    <th scope="col">
+                      <span className={styles.faint}>Acciones</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.data && users.data.length > 0 ? (
+                    users.data.map((user) => (
+                      <tr key={user.id}>
+                        <td>
+                          <span className={views.cellTitle} title={user.display_name}>
+                            {user.display_name}
+                          </span>
+                          <span className={views.cellSub} title={user.email}>
+                            {user.email}
+                          </span>
+                        </td>
+                        <td data-label="Rol">
+                          <span className={views.cellText}>{roleLabel(user.role)}</span>
+                          {user.must_change_password ? (
+                            <span className={views.cellSub}>Debe cambiar su contraseña</span>
+                          ) : null}
+                        </td>
+                        <td data-label="Estado">
+                          <StatusBadge
+                            status={user.enabled ? "ok" : "danger"}
+                            label={user.enabled ? "Activo" : "Deshabilitado"}
+                          />
+                        </td>
+                        <td data-label="Último acceso">
+                          <span className={views.cellText}>
+                            {user.last_login_at ? formatDateTime(user.last_login_at) : "Nunca"}
+                          </span>
+                        </td>
+                        <td className={views.actionsCell}>
+                          <Button size="sm" onClick={() => setSelectedId(user.id)}>
+                            Editar
+                          </Button>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <QueryEmptyRow colSpan={5} query={users} empty="No hay usuarios." />
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Card>
 
       <Card>
-        <Section
-          title="Invitaciones pendientes"
-          description="Invitaciones no aceptadas ni canceladas. Reenviar genera un enlace nuevo e invalida el anterior."
-          actions={
+        <div className={styles.stack}>
+          <div className={views.toolbar}>
+            <div>
+              <h2>Invitaciones pendientes</h2>
+              <p className={views.faint}>Reenviar crea un enlace nuevo y anula el anterior.</p>
+            </div>
             <Button size="sm" variant="ghost" onClick={() => pendingInvitations.reload()}>
               Actualizar
             </Button>
-          }
-        >
+          </div>
           {invitationActionError ? <Alert>{invitationActionError}</Alert> : null}
-          {pendingInvitations.loading ? (
-            <Spinner />
-          ) : pendingInvitations.error ? (
+          {pendingInvitations.error ? (
             <Alert>{pendingInvitations.error.message}</Alert>
           ) : (
             <div className={styles.tableWrap}>
-              <table className={styles.table}>
+              <table className={[styles.table, views.fixedTable].join(" ")}>
+                <colgroup>
+                  <col style={{ width: "46%" }} />
+                  <col style={{ width: "18%" }} />
+                  <col style={{ width: "36%" }} />
+                  <col style={{ width: "120px" }} />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>Correo</th>
-                    <th>Rol</th>
-                    <th>Estado</th>
-                    <th>Creada</th>
-                    <th>Vence</th>
-                    <th>Acciones</th>
+                    <th scope="col">Invitado</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Vence</th>
+                    <th scope="col">
+                      <span className={styles.faint}>Acciones</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {pendingInvitations.data && pendingInvitations.data.length > 0 ? (
                     pendingInvitations.data.map((item) => {
                       const expired = INVITATION_EXPIRED(item.expires_at);
-                      const acting = actingInvitationId === item.id;
                       return (
                         <tr key={item.id}>
-                          <td className={styles.wrap}>{item.email}</td>
-                          <td>{roleLabel(item.role)}</td>
                           <td>
+                            <span className={views.cellTitle} title={item.email}>
+                              {item.email}
+                            </span>
+                            <span className={views.cellSub}>{roleLabel(item.role)}</span>
+                          </td>
+                          <td data-label="Estado">
                             <StatusBadge
                               status={expired ? "danger" : "neutral"}
                               label={expired ? "Vencida" : "Pendiente"}
                             />
                           </td>
-                          <td className={styles.faint}>{formatDateTime(item.created_at)}</td>
-                          <td className={styles.faint}>{formatDateTime(item.expires_at)}</td>
-                          <td>
-                            <div className={styles.actions}>
-                              <Button
-                                size="sm"
-                                onClick={() => void resendInvitation(item)}
-                                disabled={actingInvitationId !== null}
-                              >
-                                {acting ? "Reenviando…" : "Reenviar"}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                onClick={() => askCancelInvitation(item)}
-                                disabled={actingInvitationId !== null}
-                              >
-                                Cancelar invitación
-                              </Button>
-                            </div>
+                          <td data-label="Vence">
+                            <span className={views.cellText}>{formatDateTime(item.expires_at)}</span>
+                            <span className={views.cellSub}>Enviada {formatDateTime(item.created_at)}</span>
+                          </td>
+                          <td className={views.actionsCell}>
+                            {actingInvitationId === item.id ? (
+                              <span className={styles.faint}>Procesando…</span>
+                            ) : (
+                              <ActionMenu
+                                subject={item.email}
+                                items={[
+                                  {
+                                    label: "Reenviar",
+                                    disabled: actingInvitationId !== null,
+                                    onSelect: () => void resendInvitation(item),
+                                  },
+                                  {
+                                    label: "Cancelar invitación",
+                                    danger: true,
+                                    disabled: actingInvitationId !== null,
+                                    onSelect: () => askCancelInvitation(item),
+                                  },
+                                ]}
+                              />
+                            )}
                           </td>
                         </tr>
                       );
                     })
                   ) : (
-                    <QueryEmptyRow colSpan={6} query={pendingInvitations} empty="No hay invitaciones pendientes." />
+                    <QueryEmptyRow colSpan={4} query={pendingInvitations} empty="No hay invitaciones pendientes." />
                   )}
                 </tbody>
               </table>
             </div>
           )}
-        </Section>
+        </div>
       </Card>
 
-      {selected ? (
-        <div ref={editRef}>
-        <Card>
-          <Section
-            title={`Editar ${selected.email}`}
-            description="Los cambios de rol o estado requieren autenticación reciente y quedan auditados."
-            actions={
-              <Button size="sm" variant="ghost" onClick={() => setSelectedId(null)}>
-                Cerrar
-              </Button>
-            }
-          >
-            {editError ? <Alert>{editError}</Alert> : null}
-            <form className={styles.form} onSubmit={save}>
-              <div className={styles.formRow}>
-                <Field label="Nombre visible" htmlFor="edit-name">
-                  <Input
-                    id="edit-name"
-                    maxLength={255}
-                    value={editName}
-                    onChange={(event) => setEditName(event.target.value)}
-                  />
-                </Field>
-                <Field label="Rol" htmlFor="edit-role">
-                  <Select
-                    id="edit-role"
-                    value={editRole}
-                    disabled={editRole === LINKED_ROLE.value}
-                    onChange={(event) => setEditRole(event.target.value)}
-                  >
-                    {editRole === LINKED_ROLE.value ? (
-                      <option value={LINKED_ROLE.value}>{LINKED_ROLE.label}</option>
-                    ) : null}
-                    {HUMAN_ROLES.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Estado" htmlFor="edit-enabled">
-                  <Select
-                    id="edit-enabled"
-                    value={editEnabled ? "enabled" : "disabled"}
-                    onChange={(event) => setEditEnabled(event.target.value === "enabled")}
-                  >
-                    <option value="enabled">Activo</option>
-                    <option value="disabled">Deshabilitado</option>
-                  </Select>
-                </Field>
-              </div>
+      {inviting ? (
+        <ModalDialog titleId="invite-title" wide busy={inviteBusy} onClose={() => setInviting(false)}>
+          <h2 id="invite-title" className={dialogStyles.title}>
+            Invitar persona
+          </h2>
+          <p className={dialogStyles.text}>
+            Recibe un enlace por correo para crear su contraseña; el enlace vence solo. ¿Es un programa y no una
+            persona? Créelo en <Link href="/admin/service-accounts">Cuentas de servicio</Link>.
+          </p>
+          {inviteError ? <Alert>{inviteError}</Alert> : null}
+          <form className={dialogStyles.form} onSubmit={invite}>
+            <Field label="Correo" htmlFor="invite-email">
+              <Input
+                id="invite-email"
+                type="email"
+                required
+                data-initial-focus
+                value={inviteEmail}
+                onChange={(event) => setInviteEmail(event.target.value)}
+              />
+            </Field>
+            <Field label="Rol" htmlFor="invite-role" hint={roleDescription(inviteRole) ?? undefined}>
+              <Select id="invite-role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value)}>
+                {HUMAN_ROLES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {inviteRole === "administrador" ? (
               <div>
-                <span className={styles.groupLabel}>Permisos efectivos</span>
-                <Tags values={selected.permissions.map(permissionLabel)} />
+                <span className={styles.groupLabel}>Permisos que se le delegan</span>
+                <PermissionChecks
+                  options={permissionNames}
+                  selected={invitePermissions}
+                  onChange={setInvitePermissions}
+                />
               </div>
-              {editRole === "administrador" ? (
-                <div>
-                  <span className={styles.groupLabel}>Permisos delegados</span>
-                  <PermissionChecks
-                    options={permissionNames}
-                    selected={editPermissions}
-                    onChange={setEditPermissions}
-                  />
-                </div>
+            ) : null}
+            <div className={dialogStyles.actions}>
+              <Button type="button" variant="ghost" onClick={() => setInviting(false)} disabled={inviteBusy}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="primary" disabled={inviteBusy}>
+                {inviteBusy ? "Enviando…" : "Enviar invitación"}
+              </Button>
+            </div>
+          </form>
+        </ModalDialog>
+      ) : null}
+
+      {selected && !confirmingUserSession ? (
+        <ModalDialog
+          titleId="edit-user-title"
+          wide
+          busy={editBusy || userSessionBusy}
+          onClose={() => setSelectedId(null)}
+        >
+          <h2 id="edit-user-title" className={dialogStyles.title}>
+            {selected.display_name}
+          </h2>
+          <p className={dialogStyles.text}>
+            {selected.email}. Cambiar el rol o el estado pide confirmar su identidad y queda en auditoría.
+          </p>
+          {editError ? <Alert>{editError}</Alert> : null}
+          <form className={dialogStyles.form} onSubmit={save}>
+            <div className={views.formGrid}>
+              <Field label="Nombre visible" htmlFor="edit-name">
+                <Input
+                  id="edit-name"
+                  data-initial-focus
+                  maxLength={255}
+                  value={editName}
+                  onChange={(event) => setEditName(event.target.value)}
+                />
+              </Field>
+              <Field label="Estado" htmlFor="edit-enabled">
+                <Select
+                  id="edit-enabled"
+                  value={editEnabled ? "enabled" : "disabled"}
+                  onChange={(event) => setEditEnabled(event.target.value === "enabled")}
+                >
+                  <option value="enabled">Activo</option>
+                  <option value="disabled">Deshabilitado</option>
+                </Select>
+              </Field>
+            </div>
+            <Field label="Rol" htmlFor="edit-role" hint={roleDescription(editRole) ?? undefined}>
+              <Select
+                id="edit-role"
+                value={editRole}
+                disabled={editRole === LINKED_ROLE.value}
+                onChange={(event) => setEditRole(event.target.value)}
+              >
+                {editRole === LINKED_ROLE.value ? <option value={LINKED_ROLE.value}>{LINKED_ROLE.label}</option> : null}
+                {HUMAN_ROLES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {editRole === "administrador" ? (
+              <div>
+                <span className={styles.groupLabel}>Permisos que se le delegan</span>
+                <PermissionChecks options={permissionNames} selected={editPermissions} onChange={setEditPermissions} />
+              </div>
+            ) : (
+              <div>
+                <span className={styles.groupLabel}>Lo que puede hacer hoy</span>
+                <ul className={[views.permList, views.permColumns].join(" ")}>
+                  {selected.permissions.map((name) => (
+                    <li key={name}>{permissionLabel(name)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div>
+              <span className={styles.groupLabel}>
+                Sesiones abiertas{userSessions.data ? ` (${userSessions.data.length})` : ""}
+              </span>
+              {userSessionError ? <Alert>{userSessionError}</Alert> : null}
+              {userSessionMessage ? <Alert tone="ok">{userSessionMessage}</Alert> : null}
+              {userSessions.loading && !userSessions.data ? (
+                <p className={views.faint}>Cargando…</p>
+              ) : userSessions.error ? (
+                <Alert>{userSessions.error.message}</Alert>
+              ) : (userSessions.data ?? []).length === 0 ? (
+                <p className={views.faint}>No tiene sesiones abiertas.</p>
+              ) : (
+                <ul className={views.sessionList}>
+                  {(showAllUserSessions ? (userSessions.data ?? []) : (userSessions.data ?? []).slice(0, 4)).map(
+                    (item) => (
+                      <li key={item.reference}>
+                        <span>
+                          Desde {formatDateTime(item.created_at)}
+                          <span className={views.cellSub}>Vence {formatDateTime(item.expires_at)}</span>
+                        </span>
+                        {item.current ? (
+                          <StatusBadge status="ok" label="Su sesión actual" />
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={views.dangerText}
+                            disabled={userSessionBusy}
+                            onClick={() => askCloseUserSession(item.reference)}
+                          >
+                            Cerrar
+                          </Button>
+                        )}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              )}
+              {(userSessions.data ?? []).length > 4 ? (
+                <Button size="sm" variant="ghost" onClick={() => setShowAllUserSessions((value) => !value)}>
+                  {showAllUserSessions ? "Mostrar menos" : `Mostrar las ${(userSessions.data ?? []).length}`}
+                </Button>
               ) : null}
-              <div className={styles.actions}>
+              {otherSessions.length > 1 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={views.dangerText}
+                  disabled={userSessionBusy}
+                  onClick={askCloseAllUserSessions}
+                >
+                  Cerrar las {otherSessions.length} sesiones
+                </Button>
+              ) : null}
+            </div>
+
+            <div className={[dialogStyles.actions, views.splitActions].join(" ")}>
+              <Button
+                type="button"
+                variant="ghost"
+                className={views.dangerText}
+                disabled={editBusy}
+                onClick={askDeleteUser}
+              >
+                Eliminar cuenta
+              </Button>
+              <span>
+                <Button type="button" variant="ghost" onClick={() => setSelectedId(null)} disabled={editBusy}>
+                  Cancelar
+                </Button>
                 <Button type="submit" variant="primary" disabled={editBusy}>
                   {editBusy ? "Guardando…" : "Guardar cambios"}
                 </Button>
-                <Button type="button" variant="danger" disabled={editBusy} onClick={askDeleteUser}>
-                  Eliminar cuenta
-                </Button>
-              </div>
-            </form>
-          </Section>
-        </Card>
-        </div>
-      ) : null}
-
-      {selected ? (
-        <Card>
-          <Section
-            title="Sesiones activas"
-            description={`Sesiones abiertas de ${selected.email}. Cerrarlas requiere reautenticación; se avisa al usuario por correo y queda auditado.`}
-            actions={
-              <Button size="sm" variant="ghost" onClick={userSessions.reload}>
-                Actualizar
-              </Button>
-            }
-          >
-            {userSessionError ? <Alert>{userSessionError}</Alert> : null}
-            {userSessionMessage ? <Alert tone="ok">{userSessionMessage}</Alert> : null}
-            {userSessions.loading ? (
-              <Spinner />
-            ) : userSessions.error ? (
-              <Alert>{userSessions.error.message}</Alert>
-            ) : (
-              <>
-                <div className={styles.tableWrap}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>Iniciada</th>
-                        <th>Última autenticación</th>
-                        <th>Vence</th>
-                        <th>Estado</th>
-                        <th>Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {userSessions.data && userSessions.data.length > 0 ? (
-                        userSessions.data.map((item) => (
-                          <tr key={item.reference}>
-                            <td className={styles.faint}>{formatDateTime(item.created_at)}</td>
-                            <td className={styles.faint}>{formatDateTime(item.authenticated_at)}</td>
-                            <td className={styles.faint}>{formatDateTime(item.expires_at)}</td>
-                            <td>
-                              <StatusBadge
-                                status={item.current ? "ok" : "neutral"}
-                                label={item.current ? "Esta sesión" : "Activa"}
-                              />
-                            </td>
-                            <td>
-                              {item.current ? (
-                                <span className={styles.faint}>Use «Cerrar sesión» en su perfil</span>
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  disabled={userSessionBusy}
-                                  onClick={() => askCloseUserSession(item.reference)}
-                                >
-                                  Cerrar
-                                </Button>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      ) : (
-                        <QueryEmptyRow colSpan={5} query={userSessions} empty="Sin sesiones activas." />
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-                <div className={styles.actions} style={{ marginTop: "var(--space-4)" }}>
-                  <Button
-                    variant="danger"
-                    disabled={
-                      userSessionBusy ||
-                      !(userSessions.data ?? []).some((item) => !item.current)
-                    }
-                    onClick={askCloseAllUserSessions}
-                  >
-                    Cerrar todas las sesiones
-                  </Button>
-                </div>
-              </>
-            )}
-          </Section>
-        </Card>
+              </span>
+            </div>
+          </form>
+        </ModalDialog>
       ) : null}
 
       {confirmingUserSession ? (

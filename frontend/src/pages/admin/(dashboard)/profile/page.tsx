@@ -2,21 +2,23 @@ import { permissionLabel } from "@/lib/permissions";
 import { useRouter } from "@/components/navigation";
 import { useState, type FormEvent } from "react";
 import { Alert, Button, Card, Field, PageHeader, Spinner, StatusBadge, PasswordInput } from "@/components/ui";
-import { QueryEmptyRow, Section, Tags } from "@/components/dashboard";
+import { Section, Tags } from "@/components/dashboard";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { ApiError, api, type Grant, type LinkedAccountView, type MessageView, type ProfileSessionView, type SessionView } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  type LinkedAccountView,
+  type MessageView,
+  type ProfileSessionView,
+  type SessionView,
+} from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
+import { grantSummary, roleDescription, roleLabel } from "@/lib/labels";
 import styles from "../dashboard.module.css";
+import views from "../views.module.css";
 
-const ROLE_LABELS: Record<string, string> = {
-  reader: "Solo lectura",
-  writer: "Lectura y escritura",
-};
-
-function grantLabel(grant: Grant): string {
-  return `${grant.object_type}:${grant.action}${grant.uid_well ? `@${grant.uid_well}` : ""}`;
-}
+const SESSIONS_SHOWN = 5;
 
 function linkedStatus(account: LinkedAccountView): { label: string; status: "ok" | "danger" | "neutral" } {
   if (account.archived) return { label: "Archivada", status: "neutral" };
@@ -35,7 +37,7 @@ function LinkedAccountCard({ account }: { account: LinkedAccountView }) {
           <dt>Nombre</dt>
           <dd>{account.name}</dd>
           <dt>Rol</dt>
-          <dd>{ROLE_LABELS[account.role] ?? account.role}</dd>
+          <dd>{roleLabel(account.role)}</dd>
           <dt>Estado</dt>
           <dd>
             <StatusBadge status={status.status} label={status.label} />
@@ -44,7 +46,11 @@ function LinkedAccountCard({ account }: { account: LinkedAccountView }) {
           <dd>{formatDateTime(account.last_used_at)}</dd>
           <dt>Permisos</dt>
           <dd>
-            <Tags values={account.grants.map(grantLabel)} />
+            <ul className={views.lines}>
+              {grantSummary(account.grants).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
           </dd>
           <dt>Pozos</dt>
           <dd>
@@ -82,6 +88,12 @@ export default function ProfilePage() {
     run: () => Promise<void>;
   } | null>(null);
   const otherSessions = (sessions.data ?? []).filter((item) => !item.current);
+  const [showAllSessions, setShowAllSessions] = useState(false);
+  // La sesión actual primero; después las demás, de la más reciente a la más antigua.
+  const orderedSessions = [...(sessions.data ?? [])].sort(
+    (a, b) => Number(b.current) - Number(a.current) || b.created_at.localeCompare(a.created_at),
+  );
+  const visibleSessions = showAllSessions ? orderedSessions : orderedSessions.slice(0, SESSIONS_SHOWN);
 
   const user = data?.user;
 
@@ -187,7 +199,7 @@ export default function ProfilePage() {
     <div className={styles.stack}>
       <PageHeader
         title="Mi cuenta"
-        description="Datos de la sesión actual y cambio de contraseña."
+        description="Sus datos, su contraseña y los dispositivos donde tiene la sesión abierta."
         actions={
           <Button variant="secondary" onClick={logout}>
             Cerrar sesión
@@ -199,7 +211,7 @@ export default function ProfilePage() {
       {loading ? <Spinner /> : null}
 
       {user ? (
-        <div className={styles.split}>
+        <div className={views.twoColumns}>
           <Card>
             <Section title="Perfil">
               <dl className={styles.detailsGrid}>
@@ -208,10 +220,20 @@ export default function ProfilePage() {
                 <dt>Correo</dt>
                 <dd>{user.email}</dd>
                 <dt>Rol</dt>
-                <dd>{data?.is_linked ? "Lector vinculado" : user.role}</dd>
+                <dd>
+                  {roleLabel(data?.is_linked ? "lector_vinculado" : user.role)}
+                  {roleDescription(data?.is_linked ? "lector_vinculado" : user.role) ? (
+                    <span className={views.roleNote}>
+                      {roleDescription(data?.is_linked ? "lector_vinculado" : user.role)}
+                    </span>
+                  ) : null}
+                </dd>
                 <dt>Estado</dt>
                 <dd>
-                  <StatusBadge status={user.enabled ? "ok" : "danger"} label={user.enabled ? "Activo" : "Deshabilitado"} />
+                  <StatusBadge
+                    status={user.enabled ? "ok" : "danger"}
+                    label={user.enabled ? "Activo" : "Deshabilitado"}
+                  />
                 </dd>
                 <dt>Creado</dt>
                 <dd>{formatDateTime(user.created_at)}</dd>
@@ -221,8 +243,12 @@ export default function ProfilePage() {
                 <dd>{formatDateTime(data?.expires_at)}</dd>
               </dl>
               <div style={{ marginTop: "var(--space-4)" }}>
-                <span className={styles.statLabel}>Permisos</span>
-                <Tags values={user.permissions.map(permissionLabel)} />
+                <span className={styles.groupLabel}>Lo que puede hacer</span>
+                <ul className={[views.permList, views.permColumns].join(" ")}>
+                  {user.permissions.map((name) => (
+                    <li key={name}>{permissionLabel(name)}</li>
+                  ))}
+                </ul>
               </div>
             </Section>
           </Card>
@@ -243,7 +269,7 @@ export default function ProfilePage() {
             >
               {message ? <Alert tone="ok">{message}</Alert> : null}
               {formError ? <Alert>{formError}</Alert> : null}
-              <form className={styles.form} onSubmit={changePassword}>
+              <form className={views.formBlock} onSubmit={changePassword}>
                 <Field label="Contraseña actual" htmlFor="current-password">
                   <PasswordInput
                     id="current-password"
@@ -253,11 +279,7 @@ export default function ProfilePage() {
                     onChange={(event) => setCurrentPassword(event.target.value)}
                   />
                 </Field>
-                <Field
-                  label="Nueva contraseña"
-                  hint="Mínimo 15 caracteres."
-                  htmlFor="new-password"
-                >
+                <Field label="Nueva contraseña" htmlFor="new-password">
                   <PasswordInput
                     id="new-password"
                     autoComplete="new-password"
@@ -277,9 +299,11 @@ export default function ProfilePage() {
                     onChange={(event) => setConfirmPassword(event.target.value)}
                   />
                 </Field>
-                <Button type="submit" variant="primary" disabled={busy}>
-                  {busy ? "Guardando…" : "Cambiar contraseña"}
-                </Button>
+                <div className={views.formFooter}>
+                  <Button type="submit" variant="primary" disabled={busy}>
+                    {busy ? "Guardando…" : "Cambiar contraseña"}
+                  </Button>
+                </div>
               </form>
             </Section>
           </Card>
@@ -288,8 +312,8 @@ export default function ProfilePage() {
 
       <Card>
         <Section
-          title="Sesiones activas"
-          description="Sesiones abiertas con esta cuenta. Al cerrar otras sesiones se le avisa por correo."
+          title={`Sesiones abiertas${sessions.data ? ` (${sessions.data.length})` : ""}`}
+          description="Si no reconoce alguna, ciérrela y cambie su contraseña. Se le avisa por correo."
           actions={
             <Button size="sm" variant="ghost" onClick={sessions.reload}>
               Actualizar
@@ -298,66 +322,51 @@ export default function ProfilePage() {
         >
           {sessionError ? <Alert>{sessionError}</Alert> : null}
           {sessionMessage ? <Alert tone="ok">{sessionMessage}</Alert> : null}
-          {sessions.loading ? (
+          {sessions.loading && !sessions.data ? (
             <Spinner />
           ) : sessions.error ? (
             <Alert>{sessions.error.message}</Alert>
+          ) : orderedSessions.length === 0 ? (
+            <p className={views.faint}>No hay sesiones abiertas.</p>
           ) : (
             <>
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>Iniciada</th>
-                      <th>Última autenticación</th>
-                      <th>Vence</th>
-                      <th>Estado</th>
-                      <th>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sessions.data && sessions.data.length > 0 ? (
-                      sessions.data.map((item) => (
-                        <tr key={item.reference}>
-                          <td className={styles.faint}>{formatDateTime(item.created_at)}</td>
-                          <td className={styles.faint}>{formatDateTime(item.authenticated_at)}</td>
-                          <td className={styles.faint}>{formatDateTime(item.expires_at)}</td>
-                          <td>
-                            <StatusBadge
-                              status={item.current ? "ok" : "neutral"}
-                              label={item.current ? "Esta sesión" : "Activa"}
-                            />
-                          </td>
-                          <td>
-                            {item.current ? (
-                              <span className={styles.faint}>—</span>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                disabled={sessionBusy}
-                                onClick={() => askCloseSession(item.reference)}
-                              >
-                                Cerrar
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      ))
+              <ul className={views.sessionList}>
+                {visibleSessions.map((item) => (
+                  <li key={item.reference}>
+                    <span>
+                      Abierta {formatDateTime(item.created_at)}
+                      <span className={views.roleNote}>
+                        Última confirmación {formatDateTime(item.authenticated_at)} · vence{" "}
+                        {formatDateTime(item.expires_at)}
+                      </span>
+                    </span>
+                    {item.current ? (
+                      <StatusBadge status="ok" label="Esta sesión" />
                     ) : (
-                      <QueryEmptyRow colSpan={5} query={sessions} empty="No hay sesiones activas." />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className={views.dangerText}
+                        disabled={sessionBusy}
+                        onClick={() => askCloseSession(item.reference)}
+                      >
+                        Cerrar
+                      </Button>
                     )}
-                  </tbody>
-                </table>
-              </div>
-              <div className={styles.actions} style={{ marginTop: "var(--space-4)" }}>
-                <Button
-                  variant="danger"
-                  disabled={sessionBusy || otherSessions.length === 0}
-                  onClick={askCloseOtherSessions}
-                >
-                  Cerrar las demás sesiones
-                </Button>
+                  </li>
+                ))}
+              </ul>
+              <div className={views.formFooter}>
+                {orderedSessions.length > SESSIONS_SHOWN ? (
+                  <Button size="sm" variant="ghost" onClick={() => setShowAllSessions((value) => !value)}>
+                    {showAllSessions ? "Mostrar menos" : `Mostrar las ${orderedSessions.length}`}
+                  </Button>
+                ) : null}
+                {otherSessions.length > 0 ? (
+                  <Button variant="danger" size="sm" disabled={sessionBusy} onClick={askCloseOtherSessions}>
+                    Cerrar {otherSessions.length === 1 ? "la otra sesión" : `las otras ${otherSessions.length}`}
+                  </Button>
+                ) : null}
               </div>
             </>
           )}

@@ -1,5 +1,5 @@
 import { Link, usePathname, useRouter } from "@/components/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type SessionView } from "@/lib/api";
 import { can } from "@/lib/permissions";
 import { useSession } from "@/components/SessionGate";
@@ -40,6 +40,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const session = useSession();
   const items = allowedNav(session);
   const allowedHrefs = new Set(items.map((item) => item.href));
+  // En pantallas angostas el menú se pliega tras un botón; al navegar se vuelve a cerrar.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   useEffect(() => {
     // Una ruta que la sesión no puede ver (incluida una escrita a mano en la URL) se lleva
@@ -64,15 +67,26 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className={styles.shell}>
-      <aside className={styles.sidebar}>
-        <Link href="/admin/overview" className={styles.brand}>
-          <span className={styles.mark} aria-hidden="true" />
-          <span>
-            <strong>Sentinel</strong>
-            <small>RT&amp;WS WITSML DataStore</small>
-          </span>
-        </Link>
-        <nav aria-label="Administración" className={styles.nav}>
+      <aside className={styles.sidebar} data-open={menuOpen || undefined}>
+        <div className={styles.top}>
+          <Link href="/admin/overview" className={styles.brand}>
+            <span className={styles.mark} aria-hidden="true" />
+            <span>
+              <strong>Sentinel</strong>
+              <small>RT&amp;WS WITSML DataStore</small>
+            </span>
+          </Link>
+          <button
+            type="button"
+            className={styles.menuButton}
+            aria-expanded={menuOpen}
+            aria-controls="admin-nav"
+            onClick={() => setMenuOpen((value) => !value)}
+          >
+            {menuOpen ? "Cerrar menú" : "Menú"}
+          </button>
+        </div>
+        <nav id="admin-nav" aria-label="Administración" className={styles.nav}>
           {items.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (

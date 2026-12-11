@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useSearchParams } from "react-router";
 import { Alert, Button, Card, EmptyState, Field, Input, PageHeader, Spinner, StatusBadge } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { QueryEmptyRow, Section, Stat } from "@/components/dashboard";
+import { QueryEmptyRow, Section } from "@/components/dashboard";
 import {
   ApiError,
   api,
@@ -14,15 +15,16 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import styles from "../dashboard.module.css";
+import views from "../views.module.css";
 
-// Cada área de configuración tiene su propia sección navegable (ancla en la URL).
-const SECTIONS = [
+// Cada área se muestra en su pestaña; la elegida queda en la URL (?tab=).
+const TABS = [
   { id: "general", label: "General" },
   { id: "witsml", label: "API WITSML" },
-  { id: "admin-api", label: "API administrativa" },
-  { id: "correo", label: "API de correo" },
+  { id: "correo", label: "Correo" },
   { id: "servicios", label: "Servicios" },
 ] as const;
+type TabId = (typeof TABS)[number]["id"];
 
 type ServiceName = "witsml" | "admin" | "mail-worker";
 type ServiceTarget = ServiceName | "all";
@@ -96,11 +98,9 @@ function ServiceRow({
           <dd>{service.pid ?? "—"}</dd>
           <dt>Último latido</dt>
           <dd>{formatDateTime(service.heartbeat_at)}</dd>
-          <dt>Último reinicio solicitado</dt>
+          <dt>Último reinicio</dt>
           <dd>
-            {service.requested_at
-              ? `${formatDateTime(service.requested_at)} por ${service.requested_by ?? "—"}`
-              : "—"}
+            {service.requested_at ? `${formatDateTime(service.requested_at)} por ${service.requested_by ?? "—"}` : "—"}
           </dd>
           {service.last_error ? (
             <>
@@ -112,15 +112,18 @@ function ServiceRow({
         {pending ? (
           <p className={styles.faint}>Espera a que terminen las operaciones en curso. Se actualiza sola.</p>
         ) : null}
-        <div className={styles.actions}>
-          <Button
-            variant="danger"
-            disabled={!canEdit || busy || service.stale || pending}
-            onClick={() => onRestart(service.name as ServiceName)}
-          >
-            {busy ? "Solicitando…" : "Reiniciar"}
-          </Button>
-        </div>
+        {canEdit ? (
+          <div className={styles.actions}>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={busy || service.stale || pending}
+              onClick={() => onRestart(service.name as ServiceName)}
+            >
+              {busy ? "Solicitando…" : "Reiniciar"}
+            </Button>
+          </div>
+        ) : null}
       </Section>
     </Card>
   );
@@ -132,7 +135,31 @@ export default function ServerConfigurationPage() {
   // Solo el superadministrador cambia la configuración; el resto ve los valores.
   const canEdit = Boolean(session.data?.is_superadmin);
 
-  const [activeSection, setActiveSection] = useState<string>(SECTIONS[0].id);
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tab");
+  const tab: TabId = TABS.some((item) => item.id === requested) ? (requested as TabId) : "general";
+
+  function selectTab(next: TabId) {
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current);
+        if (next === "general") updated.delete("tab");
+        else updated.set("tab", next);
+        return updated;
+      },
+      { replace: true },
+    );
+  }
+
+  // Flechas izquierda y derecha recorren las pestañas (patrón ARIA de tabs).
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const index = TABS.findIndex((item) => item.id === tab);
+    const next = TABS[(index + (event.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    selectTab(next.id);
+    window.requestAnimationFrame(() => document.getElementById(`tab-${next.id}`)?.focus());
+  }
 
   // General: contacto público.
   const [email, setEmail] = useState("");
@@ -176,25 +203,6 @@ export default function ServerConfigurationPage() {
     const id = window.setInterval(() => reloadServices(), 5000);
     return () => window.clearInterval(id);
   }, [transitional, restartBusy, reloadServices]);
-
-  // Marca la sección visible en la navegación.
-  useEffect(() => {
-    const elements = SECTIONS.map((section) => document.getElementById(section.id)).filter(
-      (element): element is HTMLElement => element !== null,
-    );
-    if (elements.length === 0 || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]) setActiveSection(visible[0].target.id);
-      },
-      { rootMargin: "-20% 0px -70% 0px" },
-    );
-    elements.forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [data]);
 
   useEffect(() => {
     if (!data) return;
@@ -287,7 +295,10 @@ export default function ServerConfigurationPage() {
           mail_backoff_base_seconds: Number(mailBackoff),
         }),
       });
-      setMailFeedback({ tone: "ok", text: "Configuración de correo actualizada. El worker la usa desde el siguiente envío." });
+      setMailFeedback({
+        tone: "ok",
+        text: "Configuración de correo actualizada. El worker la usa desde el siguiente envío.",
+      });
       reload();
     } catch (caught) {
       setMailFeedback({ tone: "error", text: errorText(caught, "No se pudo guardar la configuración de correo.") });
@@ -342,129 +353,79 @@ export default function ServerConfigurationPage() {
         ? "todos los servicios"
         : (SERVICE_SENTENCE[pendingRestart] ?? pendingRestart);
 
+  const sortedServices = [...(services.data ?? [])].sort(
+    (a, b) => SERVICE_ORDER.indexOf(a.name) - SERVICE_ORDER.indexOf(b.name),
+  );
+  const noSupervisor = sortedServices.length > 0 && sortedServices.every((service) => service.stale);
+
   return (
     <div className={styles.stack}>
       <PageHeader
-        title="Configuración del servidor"
-        description="Configuración por servicio: general, API WITSML, API administrativa, correo y reinicio."
+        title="Configuración"
+        description="Lo que el servidor publica y cómo se comporta. Cada cambio queda en auditoría."
         actions={
-          <StatusBadge
-            status={data?.setup_completed ? "ok" : "warn"}
-            label={data?.setup_completed ? "Configurado" : "Primer arranque pendiente"}
-          />
+          data && !data.setup_completed ? <StatusBadge status="warn" label="Primer arranque pendiente" /> : undefined
         }
       />
 
-      <nav aria-label="Secciones de configuración" className={styles.sectionNav}>
-        <ul className={styles.sectionNavList}>
-          {SECTIONS.map((section) => (
-            <li key={section.id}>
-              <a
-                className={styles.sectionNavLink}
-                href={`#${section.id}`}
-                aria-current={activeSection === section.id ? "location" : undefined}
-              >
-                {section.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
       {error ? <Alert>{error.message}</Alert> : null}
       {loading && !data ? <Spinner /> : null}
+      {session.data && !canEdit ? (
+        <Alert tone="info">Está viendo los valores en modo lectura: solo un superadministrador puede cambiarlos.</Alert>
+      ) : null}
 
-      {data ? (
-        <>
-          <section id="general" aria-label="General" className={`${styles.stack} ${styles.anchorTarget}`}>
-            <div className={styles.grid}>
-              <Card>
-                <Stat label="Producto" value={data.product_name} hint={`Versión ${data.version}`} />
-              </Card>
-              <Card>
-                <Stat label="Esquema WITSML" value={data.schema_version} />
-              </Card>
-              <Card>
-                <Stat
-                  label="Borrado en cascada"
-                  value={data.cascaded_delete ? "Publicado" : "No publicado"}
-                  hint="Cada cuenta de servicio necesita su propio permiso"
-                />
-              </Card>
-              <Card>
-                <Stat
-                  label="Conversión de unidades"
-                  value={data.support_uom_conversion ? "Soportada" : "No soportada"}
-                />
-              </Card>
-            </div>
+      <div className={views.tabs} role="tablist" aria-label="Áreas de configuración" onKeyDown={onTabKey}>
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            id={`tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            aria-controls={`panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
+            onClick={() => selectTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
-            <div className={styles.split}>
-              <Card>
-                <Section title="Contacto público" description="Correo y teléfono que aparecen en GetCap.">
-                  <Notice feedback={contactFeedback} />
-                  <form className={styles.form} onSubmit={submitContact}>
-                    <fieldset className={styles.plain} disabled={!canEdit || contactBusy}>
-                      <div className={styles.formRow}>
-                        <Field label="Correo de contacto" htmlFor="contact-email">
-                          <Input id="contact-email" type="email" required value={email}
-                            onChange={(event) => setEmail(event.target.value)} />
-                        </Field>
-                        <Field label="Teléfono de contacto" htmlFor="contact-phone">
-                          <Input id="contact-phone" required minLength={6} maxLength={32} value={phone}
-                            onChange={(event) => setPhone(event.target.value)} />
-                        </Field>
-                      </div>
-                      <div className={styles.actions}>
-                        <Button type="submit" variant="primary" disabled={contactBusy}>
-                          {contactBusy ? "Guardando…" : "Guardar contacto"}
-                        </Button>
-                      </div>
-                    </fieldset>
-                  </form>
-                </Section>
-              </Card>
-
-              <Card>
-                <Section title="Detalle">
-                  <dl className={styles.detailsGrid}>
-                    <dt>Nombre del servicio</dt>
-                    <dd>{data.contact_name || "—"}</dd>
-                    <dt>Descripción</dt>
-                    <dd>{data.description || "—"}</dd>
-                    <dt>Proveedor</dt>
-                    <dd>{data.vendor}</dd>
-                    <dt>Actualizado</dt>
-                    <dd>{formatDateTime(data.updated_at)}</dd>
-                    <dt>Actualizado por</dt>
-                    <dd>{data.updated_by || "—"}</dd>
-                  </dl>
-                </Section>
-              </Card>
-            </div>
-          </section>
-
-          <section id="witsml" aria-label="API WITSML" className={`${styles.stack} ${styles.anchorTarget}`}>
+      {data && tab === "general" ? (
+        <section id="panel-general" role="tabpanel" aria-labelledby="tab-general" className={views.tabPanel}>
+          <div className={views.twoColumns}>
             <Card>
-              <Section
-                title="Identidad del servicio"
-                description="Nombre y descripción publicados en GetCap. Solo superadministrador; cada cambio queda auditado."
-              >
-                <Notice feedback={serviceFeedback} />
-                <form className={styles.form} onSubmit={submitServiceInfo}>
-                  <fieldset className={styles.plain} disabled={!canEdit || serviceBusy}>
-                    <Field label="Nombre del servicio" htmlFor="service-name" hint="Entre 3 y 255 caracteres.">
-                      <Input id="service-name" required minLength={3} maxLength={255} value={serviceName}
-                        onChange={(event) => setServiceName(event.target.value)} />
-                    </Field>
-                    <Field label="Descripción" htmlFor="service-description" hint="Hasta 512 caracteres.">
-                      <Input id="service-description" required maxLength={512} value={serviceDescription}
-                        onChange={(event) => setServiceDescription(event.target.value)} />
-                    </Field>
-                    <div className={styles.actions}>
-                      <Button type="submit" variant="primary" disabled={serviceBusy}>
-                        {serviceBusy ? "Guardando…" : "Guardar identidad"}
-                      </Button>
+              <Section title="Contacto público" description="Correo y teléfono que los clientes ven en GetCap.">
+                <form onSubmit={submitContact}>
+                  <fieldset className={styles.plain} disabled={!canEdit || contactBusy}>
+                    <div className={views.formBlock}>
+                      <Field label="Correo de contacto" htmlFor="contact-email">
+                        <Input
+                          id="contact-email"
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(event) => setEmail(event.target.value)}
+                        />
+                      </Field>
+                      <Field label="Teléfono de contacto" htmlFor="contact-phone">
+                        <Input
+                          id="contact-phone"
+                          required
+                          minLength={6}
+                          maxLength={32}
+                          value={phone}
+                          onChange={(event) => setPhone(event.target.value)}
+                        />
+                      </Field>
+                      <Notice feedback={contactFeedback} />
+                      {canEdit ? (
+                        <div className={views.formFooter}>
+                          <Button type="submit" variant="primary" disabled={contactBusy}>
+                            {contactBusy ? "Guardando…" : "Guardar contacto"}
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   </fieldset>
                 </form>
@@ -472,232 +433,406 @@ export default function ServerConfigurationPage() {
             </Card>
 
             <Card>
-              <Section
-                title="Límites operativos"
-                description={
-                  canEdit
-                    ? "Valores aplicados a solicitudes WMLS y detección de cambios. Cada cambio queda auditado."
-                    : "Valores efectivos aplicados a solicitudes WMLS y detección de cambios."
-                }
-              >
-                {canEdit ? (
-                  <form onSubmit={submitLimits}>
-                    <fieldset className={styles.plain} disabled={limitsBusy}>
-                      <div className={styles.grid}>
-                        <Field label="Máx. nodos de datos" htmlFor="limit-nodes" hint="maxDataNodes en GetCap y en solicitudes.">
-                          <Input id="limit-nodes" type="number" min={1} max={2147483647} required value={limits.nodes}
-                            onChange={(event) => setLimits({ ...limits, nodes: event.target.value })} />
+              <Section title="Nombre del servicio" description="Cómo se presenta el servidor en GetCap.">
+                <form onSubmit={submitServiceInfo}>
+                  <fieldset className={styles.plain} disabled={!canEdit || serviceBusy}>
+                    <div className={views.formBlock}>
+                      <Field label="Nombre" htmlFor="service-name" hint="Entre 3 y 255 caracteres.">
+                        <Input
+                          id="service-name"
+                          required
+                          minLength={3}
+                          maxLength={255}
+                          value={serviceName}
+                          onChange={(event) => setServiceName(event.target.value)}
+                        />
+                      </Field>
+                      <Field label="Descripción" htmlFor="service-description" hint="Hasta 512 caracteres.">
+                        <Input
+                          id="service-description"
+                          required
+                          maxLength={512}
+                          value={serviceDescription}
+                          onChange={(event) => setServiceDescription(event.target.value)}
+                        />
+                      </Field>
+                      <Notice feedback={serviceFeedback} />
+                      {canEdit ? (
+                        <div className={views.formFooter}>
+                          <Button type="submit" variant="primary" disabled={serviceBusy}>
+                            {serviceBusy ? "Guardando…" : "Guardar nombre"}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </fieldset>
+                </form>
+              </Section>
+            </Card>
+          </div>
+
+          <Card>
+            <Section title="Datos del servidor">
+              <dl className={styles.detailsGrid}>
+                <dt>Producto</dt>
+                <dd>
+                  {data.product_name} {data.version}
+                </dd>
+                <dt>Proveedor</dt>
+                <dd>{data.vendor}</dd>
+                <dt>Esquema WITSML</dt>
+                <dd>{data.schema_version}</dd>
+                <dt>API administrativa</dt>
+                <dd>
+                  Versión {data.api_version}, en <code>/admin-api/v1</code>. Sesión en la cookie{" "}
+                  <code>sentinel_session</code>, protegida con token CSRF.
+                </dd>
+                <dt>Bloqueo de acceso</dt>
+                <dd>
+                  Tras varios intentos fallidos, la cuenta se bloquea por un tiempo. Se desbloquea desde Usuarios o
+                  Cuentas de servicio.
+                </dd>
+                <dt>Último cambio</dt>
+                <dd>
+                  {formatDateTime(data.updated_at)}
+                  {data.updated_by ? `, por ${data.updated_by}` : ""}
+                </dd>
+              </dl>
+            </Section>
+          </Card>
+        </section>
+      ) : null}
+
+      {data && tab === "witsml" ? (
+        <section id="panel-witsml" role="tabpanel" aria-labelledby="tab-witsml" className={views.tabPanel}>
+          <Card>
+            <Section title="Capacidades publicadas" description="Lo que GetCap anuncia a los clientes WITSML.">
+              <dl className={styles.detailsGrid}>
+                <dt>Borrado en cascada</dt>
+                <dd>
+                  {data.cascaded_delete
+                    ? "Publicado. Solo lo usan las cuentas de servicio creadas con ese permiso."
+                    : "No publicado."}
+                </dd>
+                <dt>Conversión de unidades</dt>
+                <dd>
+                  {data.support_uom_conversion
+                    ? "Soportada."
+                    : "No soportada: los datos se devuelven en su unidad original."}
+                </dd>
+              </dl>
+            </Section>
+          </Card>
+
+          <Card>
+            <Section
+              title="Límites operativos"
+              description="Se aplican a las solicitudes siguientes, sin reiniciar. Los dos primeros se publican en GetCap."
+            >
+              {canEdit ? (
+                <form onSubmit={submitLimits}>
+                  <fieldset className={styles.plain} disabled={limitsBusy}>
+                    <div className={views.formBlock}>
+                      <div className={views.formGrid}>
+                        <Field
+                          label="Máximo de nodos de datos"
+                          htmlFor="limit-nodes"
+                          hint="maxDataNodes: filas por respuesta."
+                        >
+                          <Input
+                            id="limit-nodes"
+                            type="number"
+                            min={1}
+                            max={2147483647}
+                            required
+                            value={limits.nodes}
+                            onChange={(event) => setLimits({ ...limits, nodes: event.target.value })}
+                          />
                         </Field>
-                        <Field label="Máx. puntos de datos" htmlFor="limit-points" hint="maxDataPoints en GetCap y en solicitudes.">
-                          <Input id="limit-points" type="number" min={1} max={2147483647} required value={limits.points}
-                            onChange={(event) => setLimits({ ...limits, points: event.target.value })} />
+                        <Field
+                          label="Máximo de puntos de datos"
+                          htmlFor="limit-points"
+                          hint="maxDataPoints: filas × curvas por respuesta."
+                        >
+                          <Input
+                            id="limit-points"
+                            type="number"
+                            min={1}
+                            max={2147483647}
+                            required
+                            value={limits.points}
+                            onChange={(event) => setLimits({ ...limits, points: event.target.value })}
+                          />
                         </Field>
-                        <Field label="Timeout growing (s)" htmlFor="limit-growing" hint="Tiempo sin datos para dar por cerrado un log creciente.">
-                          <Input id="limit-growing" type="number" min={1} max={2147483647} required value={limits.growing}
-                            onChange={(event) => setLimits({ ...limits, growing: event.target.value })} />
+                        <Field
+                          label="Cierre de objetos en crecimiento (s)"
+                          htmlFor="limit-growing"
+                          hint="Sin datos nuevos en este tiempo, el objeto deja de crecer."
+                        >
+                          <Input
+                            id="limit-growing"
+                            type="number"
+                            min={1}
+                            max={2147483647}
+                            required
+                            value={limits.growing}
+                            onChange={(event) => setLimits({ ...limits, growing: event.target.value })}
+                          />
                         </Field>
-                        <Field label="Detección de cambios (s)" htmlFor="limit-change" hint="Intervalo de detección de cambios.">
-                          <Input id="limit-change" type="number" min={1} max={2147483647} required value={limits.change}
-                            onChange={(event) => setLimits({ ...limits, change: event.target.value })} />
+                        <Field
+                          label="Detección de cambios (s)"
+                          htmlFor="limit-change"
+                          hint="Cada cuánto se registran cambios en ChangeLog."
+                        >
+                          <Input
+                            id="limit-change"
+                            type="number"
+                            min={1}
+                            max={2147483647}
+                            required
+                            value={limits.change}
+                            onChange={(event) => setLimits({ ...limits, change: event.target.value })}
+                          />
                         </Field>
-                        <Field label="Máx. latest values" htmlFor="limit-latest" hint="Valores más recientes por solicitud.">
-                          <Input id="limit-latest" type="number" min={1} max={2147483647} required value={limits.latest}
-                            onChange={(event) => setLimits({ ...limits, latest: event.target.value })} />
+                        <Field
+                          label="Valores recientes por solicitud"
+                          htmlFor="limit-latest"
+                          hint="Tope de requestLatestValues."
+                        >
+                          <Input
+                            id="limit-latest"
+                            type="number"
+                            min={1}
+                            max={2147483647}
+                            required
+                            value={limits.latest}
+                            onChange={(event) => setLimits({ ...limits, latest: event.target.value })}
+                          />
                         </Field>
                       </div>
                       <Notice feedback={limitsFeedback} />
-                      <div className={styles.actions}>
+                      <div className={views.formFooter}>
                         <Button type="submit" variant="primary" disabled={limitsBusy}>
                           {limitsBusy ? "Guardando…" : "Guardar límites"}
                         </Button>
                       </div>
-                    </fieldset>
-                  </form>
-                ) : (
-                  <div className={styles.grid}>
-                    <Stat label="Máx. nodos de datos" value={data.max_data_nodes.toLocaleString("es")} />
-                    <Stat label="Máx. puntos de datos" value={data.max_data_points.toLocaleString("es")} />
-                    <Stat label="Timeout growing" value={`${data.growing_timeout_seconds} s`} />
-                    <Stat label="Detección de cambios" value={`${data.change_detection_seconds} s`} />
-                    <Stat label="Máx. latest values" value={data.max_request_latest_values.toLocaleString("es")} />
-                  </div>
-                )}
-              </Section>
-            </Card>
-          </section>
-
-          <section id="admin-api" aria-label="API administrativa" className={`${styles.stack} ${styles.anchorTarget}`}>
-            <div className={styles.grid}>
-              <Card>
-                <Stat label="Versión de API" value={data.api_version} hint="Versión de la API administrativa" />
-              </Card>
-              <Card>
-                <Stat label="Ruta base" value="/admin-api/v1" hint="Consumida por este panel" />
-              </Card>
-              <Card>
-                <Stat label="Cookies de sesión" value="sentinel_session" hint="Protegidas con token CSRF (sentinel_csrf)" />
-              </Card>
-            </div>
-            <Card>
-              <Section
-                title="Seguridad de acceso"
-                description="Las cuentas que fallan el inicio de sesión varias veces se bloquean temporalmente."
-              >
-                <p className={styles.faint}>
-                  El bloqueo y la sesión de cada cuenta se administran desde Accesos y Cuentas de servicio.
-                </p>
-              </Section>
-            </Card>
-          </section>
-
-          <section id="correo" aria-label="API de correo" className={`${styles.stack} ${styles.anchorTarget}`}>
-            <Card>
-              <Section
-                title="Remitente y reintentos"
-                description="Controla desde qué dirección salen los correos y cuántas veces se reintenta un envío fallido. Credenciales, servidor y puerto SMTP siguen siendo de entorno y no se muestran."
-              >
-                <Notice feedback={mailFeedback} />
-                <form className={styles.form} onSubmit={submitMail}>
-                  <fieldset className={styles.plain} disabled={!canEdit || mailBusy}>
-                    <div className={styles.formRow}>
-                      <Field
-                        label="Remitente"
-                        htmlFor="mail-from"
-                        hint="Vacío: usa el remitente de entorno (SENTINEL_SMTP_FROM)."
-                      >
-                        <Input id="mail-from" type="email" maxLength={255} value={mailFrom}
-                          onChange={(event) => setMailFrom(event.target.value)} />
-                      </Field>
-                      <Field label="Intentos máximos" htmlFor="mail-attempts" hint="Entre 1 y 50 intentos por correo.">
-                        <Input id="mail-attempts" type="number" min={1} max={50} required value={mailAttempts}
-                          onChange={(event) => setMailAttempts(event.target.value)} />
-                      </Field>
-                      <Field label="Base de reintento (s)" htmlFor="mail-backoff" hint="Espera inicial; se duplica en cada intento, hasta 1 hora.">
-                        <Input id="mail-backoff" type="number" min={1} max={3600} required value={mailBackoff}
-                          onChange={(event) => setMailBackoff(event.target.value)} />
-                      </Field>
-                    </div>
-                    <div className={styles.actions}>
-                      <Button type="submit" variant="primary" disabled={mailBusy}>
-                        {mailBusy ? "Guardando…" : "Guardar correo"}
-                      </Button>
                     </div>
                   </fieldset>
                 </form>
-                {!canEdit ? (
-                  <p className={styles.faint}>Solo un superadministrador puede cambiar la configuración de correo.</p>
-                ) : null}
-              </Section>
-            </Card>
+              ) : (
+                <dl className={styles.detailsGrid}>
+                  <dt>Máximo de nodos de datos</dt>
+                  <dd>{data.max_data_nodes.toLocaleString("es")}</dd>
+                  <dt>Máximo de puntos de datos</dt>
+                  <dd>{data.max_data_points.toLocaleString("es")}</dd>
+                  <dt>Cierre de objetos en crecimiento</dt>
+                  <dd>{data.growing_timeout_seconds.toLocaleString("es")} s</dd>
+                  <dt>Detección de cambios</dt>
+                  <dd>{data.change_detection_seconds.toLocaleString("es")} s</dd>
+                  <dt>Valores recientes por solicitud</dt>
+                  <dd>{data.max_request_latest_values.toLocaleString("es")}</dd>
+                </dl>
+              )}
+            </Section>
+          </Card>
+        </section>
+      ) : null}
 
-            <Card>
-              <Section
-                title="Correos fallidos"
-                description="Correos que agotaron sus intentos. Reintentar los devuelve a la cola."
-              >
-                <Notice feedback={retryFeedback} />
-                <div className={styles.tableWrap}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th scope="col">Destinatario</th>
-                        <th scope="col">Asunto</th>
-                        <th scope="col" className={styles.numeric}>Intentos</th>
-                        <th scope="col">Último error</th>
-                        <th scope="col">Creado</th>
-                        <th scope="col"><span className={styles.faint}>Acción</span></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {failed.data && failed.data.items.length > 0 ? (
-                        failed.data.items.map((job) => (
-                          <tr key={job.id}>
-                            <td>{job.recipient}</td>
-                            <td>{job.subject}</td>
-                            <td className={styles.numeric}>{job.attempts}</td>
-                            <td>{job.last_error ?? "—"}</td>
-                            <td>{formatDateTime(job.created_at)}</td>
-                            <td>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                disabled={retryingId !== null}
-                                onClick={() => retryMail(job)}
-                              >
-                                {retryingId === job.id ? "Reintentando…" : "Reintentar"}
-                              </Button>
-                            </td>
-                          </tr>
-                        ))
-                      ) : (
-                        <QueryEmptyRow
-                          colSpan={6}
-                          query={failed}
-                          empty="No hay correos fallidos."
-                          onRetry={failed.reload}
+      {data && tab === "correo" ? (
+        <section id="panel-correo" role="tabpanel" aria-labelledby="tab-correo" className={views.tabPanel}>
+          <Card>
+            <Section
+              title="Remitente y reintentos"
+              description="El servidor, el puerto y las credenciales SMTP vienen del entorno y no se muestran aquí."
+            >
+              <form onSubmit={submitMail}>
+                <fieldset className={styles.plain} disabled={!canEdit || mailBusy}>
+                  <div className={views.formBlock}>
+                    <div className={views.formGrid}>
+                      <Field label="Remitente" htmlFor="mail-from" hint="Vacío: usa SENTINEL_SMTP_FROM del entorno.">
+                        <Input
+                          id="mail-from"
+                          type="email"
+                          maxLength={255}
+                          value={mailFrom}
+                          onChange={(event) => setMailFrom(event.target.value)}
                         />
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </Section>
-            </Card>
-          </section>
+                      </Field>
+                      <Field label="Intentos por correo" htmlFor="mail-attempts" hint="Entre 1 y 50.">
+                        <Input
+                          id="mail-attempts"
+                          type="number"
+                          min={1}
+                          max={50}
+                          required
+                          value={mailAttempts}
+                          onChange={(event) => setMailAttempts(event.target.value)}
+                        />
+                      </Field>
+                      <Field
+                        label="Espera inicial entre intentos (s)"
+                        htmlFor="mail-backoff"
+                        hint="Se duplica en cada intento, hasta 1 hora."
+                      >
+                        <Input
+                          id="mail-backoff"
+                          type="number"
+                          min={1}
+                          max={3600}
+                          required
+                          value={mailBackoff}
+                          onChange={(event) => setMailBackoff(event.target.value)}
+                        />
+                      </Field>
+                    </div>
+                    <Notice feedback={mailFeedback} />
+                    {canEdit ? (
+                      <div className={views.formFooter}>
+                        <Button type="submit" variant="primary" disabled={mailBusy}>
+                          {mailBusy ? "Guardando…" : "Guardar correo"}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </fieldset>
+              </form>
+            </Section>
+          </Card>
 
-          <section id="servicios" aria-label="Servicios" className={`${styles.stack} ${styles.anchorTarget}`}>
-            <p className={styles.faint}>
-              Reinicio por servicio, para fallas críticas. Cada proceso termina sus operaciones en curso antes de
-              salir; si no terminan a tiempo, el reinicio se cancela. Requiere un supervisor que los relance (ver
-              deploy/supervisor).
-            </p>
-            <Notice feedback={restartFeedback} />
-
-            {services.loading && !services.data ? <Spinner /> : null}
-            {services.error && !services.data ? (
-              <Alert>
-                No se pudo cargar el estado de los servicios.{" "}
-                <Button variant="ghost" size="sm" onClick={reloadServices}>
-                  Reintentar
+          <Card>
+            <Section
+              title="Correos fallidos"
+              description="Agotaron sus intentos. Al reintentar vuelven a la cola."
+              actions={
+                <Button size="sm" variant="ghost" onClick={failed.reload} disabled={failed.loading}>
+                  Actualizar
                 </Button>
-              </Alert>
-            ) : null}
-            {services.data && services.data.length === 0 ? (
-              <EmptyState>No hay servicios registrados. Aplique las migraciones pendientes.</EmptyState>
-            ) : null}
+              }
+            >
+              <Notice feedback={retryFeedback} />
+              <div className={styles.tableWrap}>
+                <table className={[styles.table, views.fixedTable].join(" ")}>
+                  <colgroup>
+                    <col style={{ width: "34%" }} />
+                    <col style={{ width: "40%" }} />
+                    <col style={{ width: "26%" }} />
+                    <col style={{ width: "128px" }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col">Correo</th>
+                      <th scope="col">Último error</th>
+                      <th scope="col">Creado</th>
+                      <th scope="col">
+                        <span className={styles.faint}>Acción</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {failed.data && failed.data.items.length > 0 ? (
+                      failed.data.items.map((job) => (
+                        <tr key={job.id}>
+                          <td>
+                            <span className={views.cellTitle} title={job.recipient}>
+                              {job.recipient}
+                            </span>
+                            <span className={views.cellSub} title={job.subject}>
+                              {job.subject}
+                            </span>
+                          </td>
+                          <td data-label="Último error">
+                            <span className={views.cellText} title={job.last_error ?? undefined}>
+                              {job.last_error ?? "—"}
+                            </span>
+                            <span className={views.cellSub}>
+                              {job.attempts} {job.attempts === 1 ? "intento" : "intentos"}
+                            </span>
+                          </td>
+                          <td data-label="Creado" className={views.cellText}>{formatDateTime(job.created_at)}</td>
+                          <td className={views.actionsCell}>
+                            <Button size="sm" disabled={retryingId !== null || !canEdit} onClick={() => retryMail(job)}>
+                              {retryingId === job.id ? "Reintentando…" : "Reintentar"}
+                            </Button>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <QueryEmptyRow
+                        colSpan={4}
+                        query={failed}
+                        empty="No hay correos fallidos."
+                        onRetry={failed.reload}
+                      />
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          </Card>
+        </section>
+      ) : null}
 
-            <div className={styles.grid}>
-              {[...(services.data ?? [])]
-                .sort((a, b) => SERVICE_ORDER.indexOf(a.name) - SERVICE_ORDER.indexOf(b.name))
-                .map((service) => (
-                <ServiceRow
-                  key={service.name}
-                  service={service}
-                  canEdit={canEdit}
-                  busy={restartBusy === service.name || restartBusy === "all"}
-                  onRestart={(name) => setPendingRestart(name)}
-                />
-              ))}
-            </div>
+      {data && tab === "servicios" ? (
+        <section id="panel-servicios" role="tabpanel" aria-labelledby="tab-servicios" className={views.tabPanel}>
+          <p className={styles.muted}>
+            Para fallas críticas. Cada proceso termina lo que tiene en curso antes de salir; si no termina a tiempo, el
+            reinicio se cancela. Durante la espera, las escrituras y WITSML responden 503.
+          </p>
+          {noSupervisor ? (
+            <Alert tone="warn">
+              Ningún proceso está reportando su estado. El reinicio desde aquí necesita que los servicios corran bajo el
+              supervisor (deploy/supervisor); si los inició a mano, reinícielos de la misma forma.
+            </Alert>
+          ) : null}
+          <Notice feedback={restartFeedback} />
 
-            <div className={styles.actions}>
+          {services.loading && !services.data ? <Spinner /> : null}
+          {services.error && !services.data ? (
+            <Alert>
+              No se pudo cargar el estado de los servicios.{" "}
+              <Button variant="ghost" size="sm" onClick={reloadServices}>
+                Reintentar
+              </Button>
+            </Alert>
+          ) : null}
+          {services.data && services.data.length === 0 ? (
+            <EmptyState>No hay servicios registrados. Aplique las migraciones pendientes.</EmptyState>
+          ) : null}
+
+          <div className={styles.grid}>
+            {sortedServices.map((service) => (
+              <ServiceRow
+                key={service.name}
+                service={service}
+                canEdit={canEdit}
+                busy={restartBusy === service.name || restartBusy === "all"}
+                onRestart={(name) => setPendingRestart(name)}
+              />
+            ))}
+          </div>
+
+          {canEdit ? (
+            <div className={views.formFooter}>
               <Button
                 variant="danger"
-                disabled={!canEdit || restartBusy !== null}
+                disabled={restartBusy !== null || noSupervisor}
                 onClick={() => setPendingRestart("all")}
               >
                 {restartBusy === "all" ? "Solicitando…" : "Reiniciar todos los servicios"}
               </Button>
+              <span className={styles.faint}>Pide confirmar su identidad y queda en auditoría.</span>
             </div>
-            <p className={styles.faint}>
-              Solo superadministrador, con sesión reciente y token CSRF. Cada reinicio queda auditado.
-            </p>
-          </section>
-        </>
+          ) : null}
+        </section>
       ) : null}
 
       {pendingRestart !== null ? (
         <ConfirmDialog
-          title={pendingRestart === "all" ? "Reiniciar todos los servicios" : `Reiniciar ${SERVICE_LABELS[pendingRestart] ?? ""}`}
+          title={
+            pendingRestart === "all"
+              ? "Reiniciar todos los servicios"
+              : `Reiniciar ${SERVICE_LABELS[pendingRestart] ?? ""}`
+          }
           description={
             `Se reiniciará ${restartLabel}. Cada proceso termina sus operaciones en curso antes de salir ` +
             "(hasta 5 minutos). Mientras tanto, la API rechaza solicitudes nuevas de escritura y WMLS con 503."

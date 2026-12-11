@@ -48,13 +48,19 @@ export default function LoginPage() {
     }
   }, []);
 
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusAttempt, setStatusAttempt] = useState(0);
+
   useEffect(() => {
     api<SetupStatus>("/setup/status")
-      .then((status) => setSetupCompleted(status.setup_completed))
+      .then((status) => {
+        setStatusError(null);
+        setSetupCompleted(status.setup_completed);
+      })
       .catch((caught: unknown) =>
-        setError(caught instanceof ApiError ? caught.message : "No se pudo consultar el estado."),
+        setStatusError(caught instanceof ApiError ? caught.message : "No se pudo consultar el estado del servidor."),
       );
-  }, []);
+  }, [statusAttempt]);
 
   function update(key: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -106,7 +112,22 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {setupCompleted === null && !error ? <p className={styles.note}>Comprobando configuración…</p> : null}
+        {setupCompleted === null && !statusError ? <p className={styles.note}>Comprobando el servidor…</p> : null}
+        {statusError ? (
+          <Alert>
+            {statusError}{" "}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setStatusError(null);
+                setStatusAttempt((value) => value + 1);
+              }}
+            >
+              Reintentar
+            </Button>
+          </Alert>
+        ) : null}
 
         {error ? <Alert>{error}</Alert> : null}
         {sessionEnded ? (

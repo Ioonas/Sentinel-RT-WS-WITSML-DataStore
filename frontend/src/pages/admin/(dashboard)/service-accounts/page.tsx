@@ -1,6 +1,17 @@
 import { useState, type FormEvent } from "react";
-import { Alert, Button, Card, Field, Input, PageHeader, Select, Spinner, StatusBadge, PasswordInput } from "@/components/ui";
-import { GrantEditor, QueryEmptyRow, Section, Tags } from "@/components/dashboard";
+import {
+  Alert,
+  Button,
+  Card,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Spinner,
+  StatusBadge,
+  PasswordInput,
+} from "@/components/ui";
+import { GrantEditor, QueryEmptyRow } from "@/components/dashboard";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ModalDialog } from "@/components/Dialog";
@@ -20,12 +31,32 @@ import {
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
+import { grantSummary, roleLabel, SERVICE_ROLES } from "@/lib/labels";
 import styles from "../dashboard.module.css";
+import views from "../views.module.css";
 
-const ROLE_LABELS: Record<string, string> = {
-  reader: "Solo lectura",
-  writer: "Lectura y escritura",
-};
+/** Credencial que se muestra una sola vez, con botón para copiarla. */
+function SecretBox({ secret }: { secret: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className={views.secretBox}>
+      <code>{secret}</code>
+      <Button
+        size="sm"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(secret);
+            setCopied(true);
+          } catch {
+            setCopied(false);
+          }
+        }}
+      >
+        {copied ? "Copiada" : "Copiar"}
+      </Button>
+    </div>
+  );
+}
 
 type ConfirmRequest = {
   title: string;
@@ -40,10 +71,6 @@ type CreatedAccount = {
   credential: CredentialView;
 };
 
-function grantLabel(grant: Grant): string {
-  return `${grant.object_type}:${grant.action}${grant.uid_well ? `@${grant.uid_well}` : ""}`;
-}
-
 export default function ServiceAccountsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const { data, error, loading, reload } = useApiQuery<ServiceAccountView[]>(
@@ -51,9 +78,7 @@ export default function ServiceAccountsPage() {
   );
   const [name, setName] = useState("");
   const [role, setRole] = useState("reader");
-  const [grants, setGrants] = useState<Grant[]>([
-    { object_type: "*", action: "read", uid_well: null },
-  ]);
+  const [grants, setGrants] = useState<Grant[]>([{ object_type: "*", action: "read", uid_well: null }]);
   const [allWells, setAllWells] = useState(false);
   const [cascade, setCascade] = useState(false);
   const [replacesId, setReplacesId] = useState("");
@@ -88,6 +113,7 @@ export default function ServiceAccountsPage() {
   const [editAllWells, setEditAllWells] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -117,6 +143,7 @@ export default function ServiceAccountsPage() {
         }),
       );
       setCreated(result);
+      setCreating(false);
       setName("");
       setAllWells(false);
       setCascade(false);
@@ -168,13 +195,10 @@ export default function ServiceAccountsPage() {
     setRotateBusy(true);
     setRotateError(null);
     try {
-      const result = await api<CredentialView>(
-        `/service-accounts/${rotating.id}/rotate-credential`,
-        {
-          method: "POST",
-          body: rotateCredential ? JSON.stringify({ credential: rotateCredential }) : undefined,
-        },
-      );
+      const result = await api<CredentialView>(`/service-accounts/${rotating.id}/rotate-credential`, {
+        method: "POST",
+        body: rotateCredential ? JSON.stringify({ credential: rotateCredential }) : undefined,
+      });
       setCreated(null);
       setRotated({ name: rotating.name, secret: result.secret });
       setRotating(null);
@@ -200,9 +224,7 @@ export default function ServiceAccountsPage() {
   async function archiveNow(account: ServiceAccountView) {
     setActionError(null);
     try {
-      await runWithReauth(() =>
-        api<ServiceAccountView>(`/service-accounts/${account.id}/archive`, { method: "POST" }),
-      );
+      await runWithReauth(() => api<ServiceAccountView>(`/service-accounts/${account.id}/archive`, { method: "POST" }));
       reload();
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "reauth_required") {
@@ -397,7 +419,8 @@ export default function ServiceAccountsPage() {
               Acceso web a «{webAccount.name}»
             </h2>
             <p className={dialogStyles.text}>
-              Las personas invitadas entran a la interfaz web y ven solo los pozos que crea esta cuenta, en modo lectura.
+              Las personas invitadas entran a la interfaz web y ven solo los pozos que crea esta cuenta, en modo
+              lectura.
             </p>
             {webError ? <Alert>{webError}</Alert> : null}
             {webMessage ? <Alert tone="ok">{webMessage}</Alert> : null}
@@ -415,7 +438,10 @@ export default function ServiceAccountsPage() {
                           <tr key={item.id}>
                             <td className={styles.wrap}>{item.email}</td>
                             <td>
-                              <StatusBadge status={expired ? "danger" : "neutral"} label={expired ? "Vencida" : "Pendiente"} />
+                              <StatusBadge
+                                status={expired ? "danger" : "neutral"}
+                                label={expired ? "Vencida" : "Pendiente"}
+                              />
                             </td>
                             <td className={styles.faint}>Vence {formatDateTime(item.expires_at)}</td>
                             <td>
@@ -423,7 +449,12 @@ export default function ServiceAccountsPage() {
                                 <Button size="sm" disabled={webBusy} onClick={() => void resendWebInvitation(item)}>
                                   Reenviar
                                 </Button>
-                                <Button size="sm" variant="danger" disabled={webBusy} onClick={() => setWebCancelling(item)}>
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  disabled={webBusy}
+                                  onClick={() => setWebCancelling(item)}
+                                >
                                   Cancelar invitación
                                 </Button>
                               </div>
@@ -468,7 +499,11 @@ export default function ServiceAccountsPage() {
               )}
             </div>
             <form className={dialogStyles.form} onSubmit={inviteWebAccess}>
-              <Field label="Correo de la persona" htmlFor="web-access-email" hint="Recibe una invitación que vence en 72 horas.">
+              <Field
+                label="Correo de la persona"
+                htmlFor="web-access-email"
+                hint="Recibe una invitación que vence en 72 horas."
+              >
                 <Input
                   id="web-access-email"
                   type="email"
@@ -519,8 +554,8 @@ export default function ServiceAccountsPage() {
             Rotar la credencial de «{rotating.name}»
           </h2>
           <p className={dialogStyles.text}>
-            La credencial actual deja de funcionar de inmediato. Déjela vacía para que el servidor
-            genere una nueva; esa sí se muestra una sola vez.
+            La credencial actual deja de funcionar de inmediato. Déjela vacía para que el servidor genere una nueva; esa
+            sí se muestra una sola vez.
           </p>
           {rotateError ? <Alert>{rotateError}</Alert> : null}
           <form className={dialogStyles.form} onSubmit={submitRotate}>
@@ -567,8 +602,8 @@ export default function ServiceAccountsPage() {
             Editar «{editing.name}»
           </h2>
           <p className={dialogStyles.text}>
-            Cambiar el rol, los permisos o el alcance de pozos. Los cambios aplican a las
-            próximas peticiones de la cuenta.
+            Cambiar el rol, los permisos o el alcance de pozos. Los cambios aplican a las próximas peticiones de la
+            cuenta.
           </p>
           {editError ? <Alert>{editError}</Alert> : null}
           <form className={dialogStyles.form} onSubmit={saveEdit}>
@@ -579,8 +614,11 @@ export default function ServiceAccountsPage() {
                 value={editRole}
                 onChange={(event) => setEditRole(event.target.value)}
               >
-                <option value="reader">reader</option>
-                <option value="writer">writer</option>
+                {SERVICE_ROLES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
               </Select>
             </Field>
             <div>
@@ -625,8 +663,18 @@ export default function ServiceAccountsPage() {
       ) : null}
       <PageHeader
         title="Cuentas de servicio"
-        description="Identidades WMLS con permisos por objeto y alcance opcional por pozo. Las credenciales se muestran una sola vez."
-        actions={<StatusBadge status="neutral" label={loading ? "Cargando…" : `${data?.length ?? 0} cuentas`} />}
+        description="Los programas que usan la API WITSML. Cada uno tiene su credencial, sus permisos y sus pozos."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => {
+              setFormError(null);
+              setCreating(true);
+            }}
+          >
+            Nueva cuenta
+          </Button>
+        }
       />
 
       {error ? <Alert>{error.message}</Alert> : null}
@@ -637,8 +685,8 @@ export default function ServiceAccountsPage() {
           Cuenta <strong>{created.account.name}</strong> creada.{" "}
           {created.credential.secret ? (
             <>
-              Guarde ahora la credencial; no volverá a mostrarse.
-              <code className={styles.secret}>{created.credential.secret}</code>
+              Guarde ahora la credencial: no volverá a mostrarse.
+              <SecretBox secret={created.credential.secret} />
             </>
           ) : (
             created.credential.message
@@ -648,241 +696,286 @@ export default function ServiceAccountsPage() {
 
       {rotated ? (
         <Alert tone="warn">
-          Nueva credencial para <strong>{rotated.name}</strong>. La anterior fue invalidada.
-          {rotated.secret ? (
-            <code className={styles.secret}>{rotated.secret}</code>
-          ) : (
-            " Se guardó la credencial que definió el administrador."
-          )}
+          Nueva credencial para <strong>{rotated.name}</strong>. La anterior ya no funciona.
+          {rotated.secret ? <SecretBox secret={rotated.secret} /> : " Se guardó la credencial que usted definió."}
         </Alert>
       ) : null}
 
-      <div className={styles.split}>
-        <Card>
-          <Section
-            title="Cuentas registradas"
-            description="Los cambios de estado, rotación y revocación quedan auditados."
-            actions={
-              <div className={styles.actions}>
-                <label className={styles.faint} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <input
-                    type="checkbox"
-                    checked={showArchived}
-                    onChange={(event) => setShowArchived(event.target.checked)}
-                  />
-                  Mostrar archivadas
-                </label>
-                <Button size="sm" variant="ghost" onClick={reload}>Actualizar</Button>
-              </div>
-            }
-          >
-            {loading ? (
-              <Spinner />
-            ) : (
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>Nombre</th>
-                      <th>Rol</th>
-                      <th>Permisos</th>
-                      <th>Alcance</th>
-                      <th>Estado</th>
-                      <th>Último uso</th>
-                      <th>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data && data.length > 0 ? (
-                      data.map((account) => (
+      <Card>
+        <div className={styles.stack}>
+          <div className={views.toolbar}>
+            <h2>
+              {loading && !data ? "Cargando…" : `${data?.length ?? 0} ${data?.length === 1 ? "cuenta" : "cuentas"}`}
+            </h2>
+            <div className={views.toolbarActions}>
+              <label className={views.check}>
+                <input
+                  type="checkbox"
+                  checked={showArchived}
+                  onChange={(event) => setShowArchived(event.target.checked)}
+                />
+                Mostrar archivadas
+              </label>
+              <Button size="sm" variant="ghost" onClick={reload} disabled={loading}>
+                Actualizar
+              </Button>
+            </div>
+          </div>
+          {loading && !data ? (
+            <Spinner />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={[styles.table, views.fixedTable].join(" ")}>
+                <colgroup>
+                  <col style={{ width: "24%" }} />
+                  <col style={{ width: "32%" }} />
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "120px" }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">Cuenta</th>
+                    <th scope="col">Permisos</th>
+                    <th scope="col">Pozos</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Último uso</th>
+                    <th scope="col">
+                      <span className={styles.faint}>Acciones</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data && data.length > 0 ? (
+                    data.map((account) => {
+                      const replacement = account.replaced_by_id
+                        ? (data.find((other) => other.id === account.replaced_by_id)?.name ?? "otra cuenta")
+                        : null;
+                      return (
                         <tr key={account.id}>
                           <td>
-                            <strong>{account.name}</strong>
+                            <span className={views.cellTitle} title={account.name}>
+                              {account.name}
+                            </span>
+                            <span className={views.cellSub}>{roleLabel(account.role)}</span>
                           </td>
-                          <td>{ROLE_LABELS[account.role] ?? account.role}</td>
-                          <td>
-                            <Tags values={account.grants.map(grantLabel)} />
+                          <td data-label="Permisos">
+                            <ul className={views.lines}>
+                              {grantSummary(account.grants).map((line) => (
+                                <li key={line}>{line}</li>
+                              ))}
+                            </ul>
                           </td>
-                          <td>
+                          <td data-label="Pozos">
                             {account.well_scope === null ? (
-                              <span className={styles.faint}>Todos los pozos</span>
+                              "Todos"
+                            ) : account.well_scope.length === 0 ? (
+                              <span className={styles.faint}>Ninguno aún</span>
                             ) : (
-                              <Tags values={account.well_scope} />
+                              <span title={account.well_scope.join(", ")}>
+                                {account.well_scope.length} {account.well_scope.length === 1 ? "pozo" : "pozos"}
+                              </span>
                             )}
+                            <span className={views.cellSub}>
+                              {account.well_scope === null ? "incluye los futuros" : "solo los que crea"}
+                            </span>
                           </td>
-                          <td>
-                            <div className={styles.stack}>
-                              <StatusBadge
-                                status={account.archived_at ? "neutral" : account.enabled ? "ok" : "danger"}
-                                label={account.archived_at ? "Archivada" : account.enabled ? "Activa" : "Deshabilitada"}
-                              />
-                              {account.can_cascade_delete ? (
-                                <span className={styles.faint}>Puede borrar en cascada</span>
-                              ) : null}
-                              {account.replaced_by_id ? (
-                                <span className={styles.faint}>
-                                  Reemplazada por {data?.find((other) => other.id === account.replaced_by_id)?.name ?? "otra cuenta"}
-                                  {account.replacement_expires_at
-                                    ? ` · vence ${formatDateTime(account.replacement_expires_at)}`
-                                    : ""}
-                                </span>
-                              ) : null}
-                            </div>
+                          <td data-label="Estado">
+                            <StatusBadge
+                              status={account.archived_at ? "neutral" : account.enabled ? "ok" : "danger"}
+                              label={account.archived_at ? "Archivada" : account.enabled ? "Activa" : "Deshabilitada"}
+                            />
+                            {account.can_cascade_delete ? (
+                              <span className={views.cellSub}>Borra en cascada</span>
+                            ) : null}
+                            {replacement ? (
+                              <span
+                                className={views.cellSub}
+                                title={
+                                  account.replacement_expires_at
+                                    ? `Se retira el ${formatDateTime(account.replacement_expires_at)}`
+                                    : undefined
+                                }
+                              >
+                                Reemplazada por {replacement}
+                              </span>
+                            ) : null}
                           </td>
-                          <td className={styles.faint}>{formatDateTime(account.last_used_at)}</td>
-                          <td>
+                          <td data-label="Último uso">
+                            <span className={views.cellText}>
+                              {account.last_used_at ? formatDateTime(account.last_used_at) : "Nunca"}
+                            </span>
+                          </td>
+                          <td className={views.actionsCell}>
                             {account.archived_at ? (
-                              <span className={styles.faint}>
-                                Solo lectura{account.purge_at ? ` · se borra el ${formatDateTime(account.purge_at)}` : ""}
+                              <span
+                                className={styles.faint}
+                                title={account.purge_at ? `Se borra el ${formatDateTime(account.purge_at)}` : undefined}
+                              >
+                                Solo lectura
                               </span>
                             ) : (
-                            <ActionMenu
-                              subject={account.name}
-                              items={[
-                                { label: "Editar", onSelect: () => openEdit(account) },
-                                { label: "Acceso web", onSelect: () => openWebAccess(account) },
-                                {
-                                  label: account.enabled ? "Deshabilitar" : "Habilitar",
-                                  onSelect: () => toggle(account),
-                                },
-                                { label: "Rotar credencial", onSelect: () => rotate(account) },
-                                {
-                                  label: "Revocar credencial",
-                                  danger: true,
-                                  onSelect: () => revoke(account),
-                                },
-                                {
-                                  label: "Archivar cuenta",
-                                  danger: true,
-                                  onSelect: () => archive(account),
-                                },
-                              ]}
-                            />
+                              <ActionMenu
+                                subject={account.name}
+                                items={[
+                                  { label: "Editar permisos", onSelect: () => openEdit(account) },
+                                  { label: "Acceso web", onSelect: () => openWebAccess(account) },
+                                  {
+                                    label: account.enabled ? "Deshabilitar" : "Habilitar",
+                                    onSelect: () => toggle(account),
+                                  },
+                                  { label: "Rotar credencial", onSelect: () => rotate(account) },
+                                  { label: "Revocar credencial", danger: true, onSelect: () => revoke(account) },
+                                  { label: "Archivar cuenta", danger: true, onSelect: () => archive(account) },
+                                ]}
+                              />
                             )}
                           </td>
                         </tr>
-                      ))
-                    ) : (
-                      <QueryEmptyRow colSpan={7} query={{ loading, error }} empty="Aún no hay cuentas de servicio. Cree la primera en el formulario Nueva cuenta." />
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-        </Card>
+                      );
+                    })
+                  ) : (
+                    <QueryEmptyRow
+                      colSpan={6}
+                      query={{ loading, error }}
+                      empty="Aún no hay cuentas de servicio. Cree la primera con «Nueva cuenta»."
+                    />
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Card>
 
-        <Card>
-          <Section title="Nueva cuenta" description="Mínimo un permiso WMLS.">
-            {formError ? <Alert>{formError}</Alert> : null}
-            <form className={styles.form} onSubmit={create}>
-              <Field label="Nombre" htmlFor="account-name" hint="3 a 64 caracteres, único.">
-                <Input
-                  id="account-name"
-                  required
-                  minLength={3}
-                  maxLength={64}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </Field>
-              <Field label="Rol" htmlFor="account-role" hint="Solo lectura consulta el Store; lectura y escritura también puede modificarlo.">
-                <Select id="account-role" value={role} onChange={(event) => setRole(event.target.value)}>
-                  <option value="reader">Solo lectura</option>
-                  <option value="writer">Lectura y escritura</option>
-                </Select>
-              </Field>
-              <div>
-                <span className={styles.groupLabel}>Permisos</span>
-                <GrantEditor grants={grants} onChange={setGrants} />
-              </div>
-              <div>
-                <label className={styles.groupLabel}>
-                  <input type="checkbox" checked={allWells} onChange={(event) => setAllWells(event.target.checked)} />{" "}
-                  Acceso a todos los pozos
-                </label>
-                <p className={styles.faint}>
-                  {allWells
-                    ? "La cuenta ve todos los pozos, incluidos los que se creen después."
-                    : "La cuenta solo ve los pozos y objetos que ella misma crea. Al inicio no ve ninguno."}
-                </p>
-              </div>
-              <details className={styles.advanced}>
-                <summary>Opciones avanzadas</summary>
-                <div className={styles.form}>
+      {creating ? (
+        <ModalDialog titleId="create-account-title" wide busy={busy} onClose={() => setCreating(false)}>
+          <h2 id="create-account-title" className={dialogStyles.title}>
+            Nueva cuenta de servicio
+          </h2>
+          <p className={dialogStyles.text}>
+            La credencial se muestra una sola vez al crearla. Necesita al menos un permiso.
+          </p>
+          {formError ? <Alert>{formError}</Alert> : null}
+          <form className={styles.form} onSubmit={create}>
+            <Field label="Nombre" htmlFor="account-name" hint="3 a 64 caracteres, único.">
+              <Input
+                id="account-name"
+                data-initial-focus
+                required
+                minLength={3}
+                maxLength={64}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
+            <Field
+              label="Rol"
+              htmlFor="account-role"
+              hint="Solo lectura consulta el Store; lectura y escritura también puede modificarlo."
+            >
+              <Select id="account-role" value={role} onChange={(event) => setRole(event.target.value)}>
+                <option value="reader">Solo lectura</option>
+                <option value="writer">Lectura y escritura</option>
+              </Select>
+            </Field>
+            <div>
+              <span className={styles.groupLabel}>Permisos</span>
+              <GrantEditor grants={grants} onChange={setGrants} />
+            </div>
+            <div>
               <label className={styles.groupLabel}>
-                <input
-                  type="checkbox"
-                  checked={cascade}
-                  onChange={(event) => setCascade(event.target.checked)}
-                />{" "}
-                Permitir borrado en cascada
+                <input type="checkbox" checked={allWells} onChange={(event) => setAllWells(event.target.checked)} />{" "}
+                Acceso a todos los pozos
               </label>
               <p className={styles.faint}>
-                Solo aplica a esta cuenta y no se puede cambiar después. Sin esta opción, borrar un pozo con hijos devuelve error.
+                {allWells
+                  ? "La cuenta ve todos los pozos, incluidos los que se creen después."
+                  : "La cuenta solo ve los pozos y objetos que ella misma crea. Al inicio no ve ninguno."}
               </p>
-              <Field
-                label="Credencial (opcional)"
-                htmlFor="account-credential"
-                hint={`Vacía: el servidor genera una y la muestra una vez. Mínimo 15 caracteres; letras, números, punto, guion y guion bajo. Usuario y credencial juntos: máximo 57 caracteres (${Math.max(0, 56 - name.length)} para este nombre).`}
-              >
-                <PasswordInput
-                  id="account-credential"
-                  autoComplete="new-password"
-                  minLength={15}
-                  maxLength={Math.max(0, 56 - name.length)}
-                  pattern="[A-Za-z0-9._\-]*"
-                  value={credential}
-                  onChange={(event) => setCredential(event.target.value)}
-                />
-              </Field>
-              {credential ? (
-                <Field label="Repetir credencial" htmlFor="account-credential-confirm">
+            </div>
+            <details className={styles.advanced}>
+              <summary>Opciones avanzadas</summary>
+              <div className={styles.form}>
+                <label className={styles.groupLabel}>
+                  <input type="checkbox" checked={cascade} onChange={(event) => setCascade(event.target.checked)} />{" "}
+                  Permitir borrado en cascada
+                </label>
+                <p className={styles.faint}>
+                  Solo aplica a esta cuenta y no se puede cambiar después. Sin esta opción, borrar un pozo con hijos
+                  devuelve error.
+                </p>
+                <Field
+                  label="Credencial (opcional)"
+                  htmlFor="account-credential"
+                  hint={`Vacía: el servidor genera una y la muestra una vez. Mínimo 15 caracteres; letras, números, punto, guion y guion bajo. Usuario y credencial juntos: máximo 57 caracteres (${Math.max(0, 56 - name.length)} para este nombre).`}
+                >
                   <PasswordInput
-                    id="account-credential-confirm"
+                    id="account-credential"
                     autoComplete="new-password"
-                    value={credentialConfirm}
-                    onChange={(event) => setCredentialConfirm(event.target.value)}
+                    minLength={15}
+                    maxLength={Math.max(0, 56 - name.length)}
+                    pattern="[A-Za-z0-9._\-]*"
+                    value={credential}
+                    onChange={(event) => setCredential(event.target.value)}
                   />
                 </Field>
-              ) : null}
-              <Field
-                label="Reemplaza a una cuenta existente"
-                hint="Opcional. La cuenta anterior sigue activa durante el periodo de gracia y luego se retira."
-                htmlFor="account-replaces"
-              >
-                <Select id="account-replaces" value={replacesId} onChange={(event) => setReplacesId(event.target.value)}>
-                  <option value="">Ninguna</option>
-                  {(data ?? [])
-                    .filter((account) => !account.replaced_by_id)
-                    .map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.name}
-                      </option>
-                    ))}
-                </Select>
-              </Field>
-              {replacesId ? (
-                <Field label="Días de gracia" hint="De 0 a 90. Por defecto, 7." htmlFor="account-grace">
-                  <Input
-                    id="account-grace"
-                    type="number"
-                    min={0}
-                    max={90}
-                    value={graceDays}
-                    onChange={(event) => setGraceDays(event.target.value)}
-                  />
+                {credential ? (
+                  <Field label="Repetir credencial" htmlFor="account-credential-confirm">
+                    <PasswordInput
+                      id="account-credential-confirm"
+                      autoComplete="new-password"
+                      value={credentialConfirm}
+                      onChange={(event) => setCredentialConfirm(event.target.value)}
+                    />
+                  </Field>
+                ) : null}
+                <Field
+                  label="Reemplaza a una cuenta existente"
+                  hint="Opcional. La cuenta anterior sigue activa durante el periodo de gracia y luego se retira."
+                  htmlFor="account-replaces"
+                >
+                  <Select
+                    id="account-replaces"
+                    value={replacesId}
+                    onChange={(event) => setReplacesId(event.target.value)}
+                  >
+                    <option value="">Ninguna</option>
+                    {(data ?? [])
+                      .filter((account) => !account.replaced_by_id)
+                      .map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name}
+                        </option>
+                      ))}
+                  </Select>
                 </Field>
-              ) : null}
-                </div>
-              </details>
+                {replacesId ? (
+                  <Field label="Días de gracia" hint="De 0 a 90. Por defecto, 7." htmlFor="account-grace">
+                    <Input
+                      id="account-grace"
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={graceDays}
+                      onChange={(event) => setGraceDays(event.target.value)}
+                    />
+                  </Field>
+                ) : null}
+              </div>
+            </details>
+            <div className={dialogStyles.actions}>
+              <Button type="button" variant="ghost" onClick={() => setCreating(false)} disabled={busy}>
+                Cancelar
+              </Button>
               <Button type="submit" variant="primary" disabled={busy}>
                 {busy ? "Creando…" : "Crear cuenta"}
               </Button>
-            </form>
-          </Section>
-        </Card>
-      </div>
+            </div>
+          </form>
+        </ModalDialog>
+      ) : null}
     </div>
   );
 }

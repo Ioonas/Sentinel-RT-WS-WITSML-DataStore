@@ -1,189 +1,211 @@
 import { Link } from "@/components/navigation";
-import { Alert, Card, PageHeader, Spinner, StatusBadge } from "@/components/ui";
-import { Section, Stat } from "@/components/dashboard";
-import {
-  type DependencyHealth,
-  type MessageView,
-  type ServerConfigView,
-  type SessionView,
-} from "@/lib/api";
+import { Alert, Button, Card, PageHeader, StatusBadge } from "@/components/ui";
+import { Section } from "@/components/dashboard";
+import { type DependencyHealth, type ServerConfigView, type SessionView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { can } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/hooks";
+import { healthLabel } from "@/lib/labels";
+import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
+import views from "../views.module.css";
 
+/** Cada acceso solo aparece si la sesión puede abrir esa sección. */
 const QUICK_LINKS = [
-  { href: "/admin/server-configuration", label: "Configuración del servidor", hint: "Contacto y límites" },
-  { href: "/admin/service-accounts", label: "Cuentas de servicio", hint: "Credenciales WMLS" },
-  { href: "/admin/admin-users", label: "Usuarios administrativos", hint: "Invitaciones y roles" },
-  { href: "/admin/access", label: "Roles y acceso", hint: "Permisos efectivos" },
-  { href: "/admin/objects", label: "Objetos WITSML", hint: "Inventario y borrado" },
-  { href: "/admin/audit", label: "Auditoría", hint: "Trazabilidad" },
-];
+  {
+    href: "/admin/objects",
+    label: "Objetos WITSML",
+    text: "Buscar pozos, registros y trayectorias, y ver de qué cuenta son.",
+    permission: "admin.objects.read",
+  },
+  {
+    href: "/admin/service-accounts",
+    label: "Cuentas de servicio",
+    text: "Credenciales y permisos de los programas que usan la API WITSML.",
+    permission: "admin.identities.write",
+  },
+  {
+    href: "/admin/admin-users",
+    label: "Usuarios",
+    text: "Invitar personas al panel y asignar su rol.",
+    permission: "admin.identities.write",
+  },
+  {
+    href: "/admin/audit",
+    label: "Auditoría",
+    text: "Qué hizo cada cuenta y cuándo; exportar por cuenta.",
+    permission: "admin.audit.read",
+  },
+  {
+    href: "/admin/access",
+    label: "Roles y acceso",
+    text: "Qué puede hacer cada rol y cada identidad.",
+    permission: "admin.roles.read",
+  },
+  {
+    href: "/admin/server-configuration",
+    label: "Configuración",
+    text: "Contacto público, límites WITSML, correo y reinicio de servicios.",
+    permission: null,
+  },
+] as const;
 
-function healthTone(status: string | undefined): "ok" | "warn" | "danger" | "neutral" {
-  if (!status) return "neutral";
-  if (status === "ok" || status === "ready" || status === "healthy") return "ok";
-  if (status === "degraded") return "warn";
-  if (status === "error" || status === "not_ready" || status === "unavailable") return "danger";
-  return "neutral";
+/** Nombre y propósito de cada dependencia que reporta /health/dependencies. */
+const DEPENDENCIES: Record<string, { label: string; text: string }> = {
+  wmls: { label: "API WITSML", text: "Atiende a las cuentas de servicio por SOAP." },
+  admin_api: { label: "API administrativa", text: "Atiende a este panel." },
+  postgresql: { label: "Base de datos", text: "Guarda objetos, cuentas y auditoría." },
+  mail: { label: "Correo", text: "Envía invitaciones y recuperación de contraseña." },
+};
+
+function dependencyDetail(name: string, detail: Record<string, unknown>): string | null {
+  if (name === "mail" && typeof detail.pending === "number") {
+    if (detail.pending === 0) return "Sin correos en cola.";
+    return detail.status === "degraded"
+      ? `${detail.pending} en cola desde hace más de 10 minutos.`
+      : `${detail.pending} ${detail.pending === 1 ? "correo" : "correos"} en cola.`;
+  }
+  if (typeof detail.error === "string") return `Falla: ${detail.error}.`;
+  return null;
+}
+
+function overallText(status: string | undefined): string {
+  if (status === "available") return "Todo funciona";
+  if (status === "degraded") return "Funciona con fallas";
+  if (status === "unavailable") return "Hay servicios sin respuesta";
+  return "Consultando…";
 }
 
 export default function OverviewPage() {
   const profile = useApiQuery<SessionView>("/profile");
   const config = useApiQuery<ServerConfigView>("/server-config");
-  // Salud y cola de correo exigen admin.health.read; sin él no se piden ni se muestran.
+  // La salud exige admin.health.read; sin él no se pide ni se muestra.
   const canHealth = can(profile.data, "admin.health.read");
+  const canConfig = can(profile.data, "admin.config.write");
   const health = useApiQuery<DependencyHealth>(canHealth ? "/health/dependencies" : null);
-  const outbox = useApiQuery<MessageView>(canHealth ? "/mail-outbox/pending" : null);
 
   const user = profile.data?.user;
+  const links = QUICK_LINKS.filter((item) => item.permission === null || can(profile.data, item.permission));
+  const overall = health.data ? healthLabel(health.data.status) : null;
 
   return (
     <div className={styles.stack}>
       <PageHeader
         title={user ? `Hola, ${user.display_name}` : "Resumen"}
-        description="Estado operativo, configuración pública y accesos rápidos del DataStore."
-        actions={
-          canHealth ? (
-            <StatusBadge
-              status={healthTone(health.data?.status)}
-              label={health.data?.status ?? (health.error ? "sin permiso" : "consultando")}
-            />
-          ) : undefined
-        }
+        description="Estado del DataStore y accesos a las tareas habituales."
       />
 
       {config.error ? <Alert>{config.error.message}</Alert> : null}
 
-      <div className={styles.grid}>
-        <Card>
-          <Stat
-            label="Producto"
-            value={config.data?.product_name ?? "—"}
-            hint={`v${config.data?.version ?? "—"} · WITSML ${config.data?.schema_version ?? "—"}`}
-          />
-        </Card>
-        <Card>
-          <Stat
-            label="API WMLS"
-            value={config.data?.api_version ?? "—"}
-            hint={config.data?.cascaded_delete ? "Borrado en cascada activo" : "Sin borrado en cascada"}
-          />
-        </Card>
-        <Card>
-          <Stat
-            label="Configuración inicial"
-            value={config.data ? (config.data.setup_completed ? "Completada" : "Pendiente") : "—"}
-            hint={config.data?.updated_at ? `Actualizada ${formatDateTime(config.data.updated_at)}` : undefined}
-          />
-        </Card>
-        {canHealth ? (
-          <Card>
-            <Stat
-              label="Correo pendiente"
-              value={outbox.data?.message ?? "—"}
-              hint="Cola de invitaciones y recuperación"
-            />
-          </Card>
-        ) : null}
-      </div>
-
-      <div className={styles.split}>
-        {canHealth ? (
+      {canHealth ? (
         <Card>
           <Section
-            title="Estado de dependencias"
-            description="Comprobaciones internas de base de datos, correo y almacenamiento."
+            title={overallText(health.data?.status)}
+            description={
+              health.data ? "Comprobación en vivo de cada parte del servicio." : "Comprobando cada parte del servicio…"
+            }
             actions={
-              health.loading ? (
-                <Spinner />
-              ) : (
-                <StatusBadge status={healthTone(health.data?.status)} label={health.data?.status ?? "—"} />
-              )
+              <>
+                {overall ? <StatusBadge status={overall.tone} label={overall.label} /> : null}
+                <Button size="sm" variant="ghost" onClick={health.reload} disabled={health.loading}>
+                  {health.loading ? "Comprobando…" : "Comprobar de nuevo"}
+                </Button>
+              </>
             }
           >
             {health.error ? (
               <Alert tone="warn">{health.error.message}</Alert>
             ) : (
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>Dependencia</th>
-                      <th>Estado</th>
-                      <th>Detalle</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {health.data && Object.keys(health.data.dependencies).length > 0 ? (
-                      Object.entries(health.data.dependencies).map(([name, detail]) => (
-                        <tr key={name}>
-                          <td>{name}</td>
-                          <td>
-                            <StatusBadge
-                              status={healthTone(String(detail.status ?? ""))}
-                              label={String(detail.status ?? "—")}
-                            />
-                          </td>
-                          <td className={styles.wrap}>
-                            <code>{JSON.stringify(detail)}</code>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={3} className={styles.muted}>
-                          {health.loading ? "Consultando…" : "Sin datos de dependencias."}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <ul className={views.statusList}>
+                {Object.entries(health.data?.dependencies ?? {}).map(([name, detail]) => {
+                  const info = DEPENDENCIES[name] ?? { label: name, text: "" };
+                  const state = healthLabel(String(detail.status ?? ""));
+                  const extra = dependencyDetail(name, detail);
+                  return (
+                    <li key={name} data-tone={state.tone}>
+                      <div>
+                        <strong>{info.label}</strong>
+                        <span>{extra ?? info.text}</span>
+                      </div>
+                      <StatusBadge status={state.tone} label={state.label} />
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </Section>
         </Card>
-        ) : null}
+      ) : null}
 
+      <div className={views.twoColumns}>
         <Card>
-          <Section title="Contacto público" description="Datos expuestos en GetCap.">
+          <Section title="Este servidor">
             {config.data ? (
               <dl className={styles.detailsGrid}>
-                <dt>Contacto</dt>
+                <dt>Servicio</dt>
+                <dd>{config.data.product_name}</dd>
+                <dt>Versión</dt>
+                <dd>
+                  {config.data.version} · WITSML {config.data.schema_version}
+                </dd>
+                <dt>Borrado en cascada</dt>
+                <dd>
+                  {config.data.cascaded_delete ? "Disponible para las cuentas que tengan el permiso" : "No disponible"}
+                </dd>
+                <dt>Configuración</dt>
+                <dd>
+                  {config.data.setup_completed ? "Completa" : "Pendiente"}
+                  {config.data.updated_at ? `, último cambio ${formatDateTime(config.data.updated_at)}` : ""}
+                </dd>
+              </dl>
+            ) : (
+              <p className={styles.muted}>{config.loading ? "Consultando…" : "No disponible."}</p>
+            )}
+          </Section>
+        </Card>
+
+        <Card>
+          <Section
+            title="Contacto público"
+            description="Lo que ven los clientes WITSML en GetCap."
+            actions={
+              canConfig ? (
+                <Link className={views.textLink} href="/admin/server-configuration">
+                  Editar
+                </Link>
+              ) : null
+            }
+          >
+            {config.data ? (
+              <dl className={styles.detailsGrid}>
+                <dt>Nombre</dt>
                 <dd>{config.data.contact_name || "—"}</dd>
                 <dt>Correo</dt>
                 <dd>{config.data.contact_email || "—"}</dd>
                 <dt>Teléfono</dt>
                 <dd>{config.data.contact_phone || "—"}</dd>
-                <dt>Descripción</dt>
-                <dd>{config.data.description || "—"}</dd>
               </dl>
             ) : (
               <p className={styles.muted}>{config.loading ? "Consultando…" : "No disponible."}</p>
             )}
-            <div className={styles.quickLinks} style={{ marginTop: "var(--space-4)" }}>
-              <Link className={styles.quickLink} href="/admin/server-configuration">
-                <span>Editar contacto</span>
-                <span>→</span>
-              </Link>
-            </div>
           </Section>
         </Card>
       </div>
 
-      <Card>
-        <Section title="Accesos rápidos">
-          <div className={styles.quickLinks}>
-            {QUICK_LINKS.map((item) => (
-              <Link key={item.href} className={styles.quickLink} href={item.href}>
-                <span>{item.label}</span>
-                <span>{item.hint}</span>
+      {links.length > 0 ? (
+        <section aria-labelledby="quick-links">
+          <h2 id="quick-links" className={views.blockTitle}>
+            Ir a
+          </h2>
+          <div className={views.linkGrid}>
+            {links.map((item) => (
+              <Link key={item.href} className={views.linkCard} href={item.href}>
+                <strong>{item.label}</strong>
+                <span>{item.text}</span>
               </Link>
             ))}
           </div>
-        </Section>
-      </Card>
+        </section>
+      ) : null}
     </div>
   );
 }

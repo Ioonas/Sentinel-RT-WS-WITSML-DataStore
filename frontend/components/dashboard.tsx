@@ -3,6 +3,11 @@ import { Button, Input, Select } from "./ui";
 import type { Grant } from "@/lib/api";
 import styles from "@/src/pages/admin/(dashboard)/dashboard.module.css";
 import { permissionInfo } from "@/lib/permissions";
+import { actionLabel, objectTypeLabel } from "@/lib/labels";
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 const OBJECT_TYPES = ["*", "well", "wellbore", "log", "mudLog", "trajectory"] as const;
 const ACTIONS = ["read", "write", "delete"] as const;
@@ -135,7 +140,7 @@ export function GrantEditor({
   return (
     <div className={styles.form}>
       {grants.map((grant, index) => (
-        <div key={index} className={styles.formRow}>
+        <div key={index} className={styles.grantRow}>
           <Select
             aria-label={`Tipo de objeto del permiso ${index + 1}`}
             value={grant.object_type}
@@ -143,7 +148,7 @@ export function GrantEditor({
           >
             {OBJECT_TYPES.map((type) => (
               <option key={type} value={type}>
-                {type === "*" ? "Todos los objetos" : type}
+                {capitalize(objectTypeLabel(type))}
               </option>
             ))}
           </Select>
@@ -156,13 +161,13 @@ export function GrantEditor({
           >
             {ACTIONS.map((action) => (
               <option key={action} value={action}>
-                {action}
+                {capitalize(actionLabel(action))}
               </option>
             ))}
           </Select>
           <Input
             aria-label={`Pozo del permiso ${index + 1}`}
-            placeholder="uidWell opcional"
+            placeholder="Pozo (opcional)"
             value={grant.uid_well ?? ""}
             onChange={(event) =>
               update(index, { uid_well: event.target.value.trim() || null })

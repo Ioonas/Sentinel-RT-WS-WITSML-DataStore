@@ -103,30 +103,69 @@
   width: 100%;
 }
 
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Solo existe en pantallas angostas. */
+.menuButton {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Barra superior compacta; el menú se despliega debajo al pulsar el botón. */
   .sidebar {
-    position: static;
+    position: sticky;
+    top: 0;
+    z-index: 30;
     height: auto;
-    flex-direction: row;
+    gap: 0;
+    padding: var(--space-3) var(--space-4);
+    border-right: none;
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .menuButton {
+    display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-3);
+    max-width: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    border: var(--border-width) solid var(--color-border-strong);
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.86rem;
+    cursor: pointer;
   }
 
-  .nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
+  .nav,
   .footer {
+    display: none;
+  }
+
+  .sidebar[data-open] .nav {
+    display: flex;
+    margin-top: var(--space-3);
+    max-height: calc(100vh - 140px);
+  }
+
+  .sidebar[data-open] .footer {
+    display: flex;
     flex-direction: row;
     align-items: center;
-    border-top: none;
-    padding-top: 0;
+    justify-content: space-between;
+    margin-top: var(--space-3);
   }
 
   .main {

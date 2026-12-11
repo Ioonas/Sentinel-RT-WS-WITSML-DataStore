@@ -18,6 +18,20 @@ function csrfToken(): string {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+/** Texto para errores que el servidor no explica (por ejemplo, un proxy o un fallo interno). */
+function fallbackMessage(status: number): string {
+  if (status === 502 || status === 503 || status === 504) {
+    return "El servidor no está disponible en este momento. Intente de nuevo en unos segundos.";
+  }
+  if (status >= 500) {
+    return "El servidor tuvo un problema al responder. Intente de nuevo; si continúa, revise el registro de la API administrativa.";
+  }
+  if (status === 403) return "No tiene permiso para esta acción.";
+  if (status === 404) return "No se encontró lo que buscaba.";
+  if (status === 429) return "Demasiados intentos seguidos. Espere un momento y vuelva a intentarlo.";
+  return `La solicitud no se pudo completar (código ${status}).`;
+}
+
 export async function api<T>(
   path: string,
   init: RequestInit = {},
@@ -31,12 +45,22 @@ export async function api<T>(
     headers.set("x-csrf-token", csrfToken());
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch {
+    // Sin respuesta: red caída, servidor apagado o proxy sin destino.
+    throw new ApiError(
+      "No se pudo contactar al servidor. Revise su conexión o que la API administrativa esté en marcha.",
+      0,
+      "network",
+    );
+  }
 
   if (response.status === 204) return undefined as T;
 
@@ -53,7 +77,7 @@ export async function api<T>(
   if (!response.ok) {
     const body = (payload ?? {}) as { message?: string; error?: string };
     throw new ApiError(
-      body.message ?? `Error HTTP ${response.status}`,
+      body.message ?? fallbackMessage(response.status),
       response.status,
       body.error ?? "error",
     );
