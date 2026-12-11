@@ -326,16 +326,26 @@ class InventoryService:
         uid_well: str | None = None,
         uid_wellbore: str | None = None,
         owner_id: str,
+        current_owner: str | None = None,
+        match_current_owner: bool = False,
     ) -> int:
         """Asigna el objeto y sus descendientes a otra cuenta de servicio.
 
-        Lanza ``ConflictError`` si la cuenta destino ya tiene un objeto con ese uid.
+        ``current_owner`` indica de qué cuenta es el objeto (``None`` = sin asignar) cuando
+        ``match_current_owner`` es verdadero. Lanza ``ConflictError`` si la cuenta destino
+        ya tiene un objeto con ese uid o si el uid es ambiguo entre cuentas.
         """
         spec_for(object_type)
         if self._assignments is None:
             raise RuntimeError("Asignación de objetos no configurada.")
         moved = await self._assignments.assign(
-            object_type, uid, uid_well, uid_wellbore, owner_id
+            object_type,
+            uid,
+            uid_well,
+            uid_wellbore,
+            owner_id,
+            current_owner=current_owner,
+            match_current_owner=match_current_owner,
         )
         if moved == 0:
             raise NotFoundError("Objeto no encontrado.")

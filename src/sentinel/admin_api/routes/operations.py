@@ -49,6 +49,50 @@ def _bind_objects(services: RequestServices, auth: AuthContext) -> None:
     services.repos.bind_owner(auth.principal.owner_id)
 
 
+# Valor de ``owner`` para objetos sin cuenta dueña.
+OWNER_UNASSIGNED = "none"
+OwnerQuery = Query(default=None, min_length=1, max_length=64)
+
+
+async def _bind_target(
+    services: RequestServices,
+    auth: AuthContext,
+    object_type: str,
+    uid: str,
+    uid_well: str | None,
+    uid_wellbore: str | None,
+    owner: str | None,
+) -> None:
+    """Liga la sesión a la cuenta dueña del objeto que se consulta o se borra.
+
+    Cada cuenta tiene su propio espacio de uids, así que el panel (que ve todas) debe
+    decir de qué cuenta es el objeto: ``owner`` es el id de la cuenta o ``none`` si no
+    tiene dueña. Sin ``owner``, si varias cuentas tienen ese uid, responde 409 en vez de
+    elegir uno al azar. Un lector vinculado solo ve su cuenta y ``owner`` se ignora.
+    """
+    if auth.principal.owner_id is not None:
+        services.repos.bind_owner(auth.principal.owner_id)
+        return
+    if owner == OWNER_UNASSIGNED:
+        services.repos.bind_unassigned_owner()
+        return
+    if owner:
+        services.repos.bind_owner(owner)
+        return
+    services.repos.bind_owner(None)
+    matches = await services.inventory.search(
+        object_type,
+        uid=uid,
+        uid_well=None if object_type == "well" else uid_well,
+        uid_wellbore=uid_wellbore if object_type not in ("well", "wellbore") else None,
+        limit=2,
+    )
+    if len(matches) > 1:
+        raise ConflictError(
+            "Varias cuentas de servicio tienen un objeto con ese uid; indique la cuenta dueña."
+        )
+
+
 def _object_view(item: ObjectSummary) -> ObjectView:
     return ObjectView(
         object_type=item.object_type,
@@ -184,12 +228,15 @@ async def assign_object_owner(
 ) -> ObjectView:
     """Asigna un objeto y sus descendientes a otra cuenta de servicio."""
     await services.identities.get_service_account(payload.owner_id)
+    current = payload.current_owner
     moved = await services.inventory.assign_owner(
         object_type,
         payload.uid,
         uid_well=payload.uid_well,
         uid_wellbore=payload.uid_wellbore,
         owner_id=payload.owner_id,
+        current_owner=None if current == OWNER_UNASSIGNED else current,
+        match_current_owner=current is not None,
     )
     await audit(
         services,
@@ -198,8 +245,13 @@ async def assign_object_owner(
         correlation=correlation_id(request),
         object_type=object_type,
         object_uid=payload.uid,
-        details={"owner_id": payload.owner_id, "moved": moved},
+        details={
+            "owner_id": payload.owner_id,
+            "previous_owner_id": payload.current_owner,
+            "moved": moved,
+        },
     )
+    services.repos.bind_owner(payload.owner_id)
     item = await services.inventory.get(
         object_type, payload.uid, uid_well=payload.uid_well, uid_wellbore=payload.uid_wellbore
     )
@@ -246,8 +298,9 @@ async def get_object(
     services: RequestServices = Depends(get_services),
     uid_well: str | None = None,
     uid_wellbore: str | None = None,
+    owner: str | None = OwnerQuery,
 ) -> ObjectView:
-    _bind_objects(services, auth)
+    await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
     item = await services.inventory.get(
         object_type,
         uid,
@@ -266,9 +319,10 @@ async def get_object_overview(
     services: RequestServices = Depends(get_services),
     uid_well: str | None = None,
     uid_wellbore: str | None = None,
+    owner: str | None = OwnerQuery,
 ) -> ObjectOverviewView:
     """Detalle completo: padres con nombre, dependientes, datos técnicos y curvas."""
-    _bind_objects(services, auth)
+    await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
     overview = await services.inventory.overview(
         object_type,
         uid,
@@ -307,8 +361,9 @@ async def get_object_dependencies(
     services: RequestServices = Depends(get_services),
     uid_well: str | None = None,
     uid_wellbore: str | None = None,
+    owner: str | None = OwnerQuery,
 ) -> list[str]:
-    _bind_objects(services, auth)
+    await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
     return await services.inventory.dependencies(
         object_type,
         uid,
@@ -330,12 +385,13 @@ async def delete_object(
     services: RequestServices = Depends(get_services),
     uid_well: str | None = None,
     uid_wellbore: str | None = None,
+    owner: str | None = OwnerQuery,
 ) -> MessageView:
     if payload.confirmation.strip() != uid:
         raise ValidationError(
             "La confirmación debe coincidir exactamente con el uid del objeto."
         )
-    _bind_objects(services, auth)
+    await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
     await services.inventory.delete(
         object_type,
         uid,
@@ -350,7 +406,7 @@ async def delete_object(
         correlation=correlation_id(request),
         object_type=object_type,
         object_uid=uid,
-        details={"reason": payload.reason},
+        details={"reason": payload.reason, "owner_id": owner},
     )
     return MessageView(message="Objeto eliminado y registrado en ChangeLog.")
 

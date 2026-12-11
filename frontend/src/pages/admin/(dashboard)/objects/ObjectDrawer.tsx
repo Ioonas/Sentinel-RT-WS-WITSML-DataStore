@@ -10,10 +10,11 @@ import {
   objectApiPath,
   sortFacts,
   typeLabel,
+  type ObjectTarget,
 } from "./objectLabels";
 import css from "./objects.module.css";
 
-type Target = Pick<ObjectView, "object_type" | "uid" | "uid_well" | "uid_wellbore">;
+type Target = ObjectTarget;
 
 const CHILD_ORDER = ["wellbore", "log", "trajectory", "mudLog"];
 const CURVES_SHOWN = 24;
@@ -58,7 +59,7 @@ export function ObjectDrawer({
   useEffect(() => {
     setAllCurves(false);
     setCopied(false);
-  }, [target.object_type, target.uid, target.uid_well, target.uid_wellbore]);
+  }, [target.object_type, target.uid, target.uid_well, target.uid_wellbore, target.owner_id]);
 
   // Al cargar otro objeto, el foco va al título para que el lector de pantalla lo anuncie.
   const loadedUid = overview.data?.object.uid;
@@ -123,7 +124,9 @@ export function ObjectDrawer({
                 <li>
                   <button
                     type="button"
-                    onClick={() => onOpen({ object_type: "well", uid: data.well!.uid, uid_well: null, uid_wellbore: null })}
+                    onClick={() =>
+                      onOpen({ object_type: "well", uid: data.well!.uid, uid_well: null, uid_wellbore: null, owner_id: item.owner_id })
+                    }
                   >
                     <span>Pozo</span>
                     {data.well.name || data.well.uid}
@@ -140,6 +143,7 @@ export function ObjectDrawer({
                         uid: data.wellbore!.uid,
                         uid_well: item.uid_well,
                         uid_wellbore: null,
+                        owner_id: item.owner_id,
                       })
                     }
                   >

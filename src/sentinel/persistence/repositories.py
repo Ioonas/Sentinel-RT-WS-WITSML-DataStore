@@ -28,7 +28,12 @@ from sentinel.identity_access.ports import (
     ServiceAccountRecord,
     SessionRecord,
 )
-from sentinel.persistence.scoping import OBJECT_TYPES, OWNER_SCOPE_KEY, identity_key
+from sentinel.persistence.scoping import (
+    OBJECT_TYPES,
+    OWNER_SCOPE_KEY,
+    UNASSIGNED_SCOPE,
+    identity_key,
+)
 from sentinel.persistence.tables import (
     AdminSessionRow,
     AdminUserRow,
@@ -1688,6 +1693,16 @@ class SqlAlchemyMailOutbox:
         )
 
 
+_AMBIGUOUS_OWNER = (
+    "Varias cuentas de servicio tienen un objeto con ese uid; indique la cuenta dueña."
+)
+
+
+def _same_owner(model: Any, owner_id: str | None) -> Any:
+    """Condición de dueño; ``None`` significa sin asignar."""
+    return model.owner_id.is_(None) if owner_id is None else model.owner_id == owner_id
+
+
 class SqlAlchemyObjectAssignments:
     """Asigna un objeto y sus descendientes a otra cuenta de servicio (panel, sin alcance)."""
 
@@ -1709,17 +1724,30 @@ class SqlAlchemyObjectAssignments:
         uid_well: str | None,
         uid_wellbore: str | None,
         owner_id: str | None,
+        *,
+        current_owner: str | None = None,
+        match_current_owner: bool = False,
     ) -> int:
-        """Devuelve cuántos objetos cambiaron de dueño; 0 si no existe el objeto."""
+        """Devuelve cuántos objetos cambiaron de dueño; 0 si no existe el objeto.
+
+        Con ``match_current_owner`` solo se toma el objeto de ``current_owner`` (``None`` =
+        sin asignar). Sin él, si varias cuentas tienen ese uid, lanza ``ConflictError``.
+        Los descendientes que se mueven son siempre los de la misma cuenta que el objeto.
+        """
         model = self._MODELS[object_type]
         stmt = select(model).where(func.lower(model.uid) == uid.lower())
         if object_type in ("wellbore", "log", "mudLog", "trajectory") and uid_well:
             stmt = stmt.where(func.lower(model.uid_well) == uid_well.lower())
         if object_type in ("log", "mudLog", "trajectory") and uid_wellbore:
             stmt = stmt.where(func.lower(model.uid_wellbore) == uid_wellbore.lower())
-        root = await self._session.scalar(stmt)
-        if root is None:
+        if match_current_owner:
+            stmt = stmt.where(_same_owner(model, current_owner))
+        roots = list((await self._session.scalars(stmt.limit(2))).all())
+        if not roots:
             return 0
+        if len(roots) > 1:
+            raise ConflictError(_AMBIGUOUS_OWNER)
+        root = roots[0]
 
         targets = [root]
         if object_type == "well":
@@ -1728,7 +1756,8 @@ class SqlAlchemyObjectAssignments:
                     (
                         await self._session.scalars(
                             select(child).where(
-                                func.lower(child.uid_well) == root.uid.lower()
+                                func.lower(child.uid_well) == root.uid.lower(),
+                                _same_owner(child, root.owner_id),
                             )
                         )
                     ).all()
@@ -1741,6 +1770,7 @@ class SqlAlchemyObjectAssignments:
                             select(child).where(
                                 func.lower(child.uid_well) == (root.uid_well or "").lower(),
                                 func.lower(child.uid_wellbore) == root.uid.lower(),
+                                _same_owner(child, root.owner_id),
                             )
                         )
                     ).all()
@@ -1847,6 +1877,10 @@ class SqlAlchemyRepositories:
             self.session.info.pop(OWNER_SCOPE_KEY, None)
         else:
             self.session.info[OWNER_SCOPE_KEY] = owner_id
+
+    def bind_unassigned_owner(self) -> None:
+        """Limita las lecturas y borrados a objetos sin cuenta dueña (no permite crear)."""
+        self.session.info[OWNER_SCOPE_KEY] = UNASSIGNED_SCOPE
 
     async def ping(self) -> None:
         await self.session.execute(text("SELECT 1"))

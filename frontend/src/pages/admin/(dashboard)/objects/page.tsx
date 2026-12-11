@@ -11,10 +11,10 @@ import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
 import { AssignOwnerDialog, DeleteObjectDialog } from "./ObjectDialogs";
 import { ObjectDrawer } from "./ObjectDrawer";
-import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, typeLabel } from "./objectLabels";
+import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, typeLabel, type ObjectTarget } from "./objectLabels";
 import css from "./objects.module.css";
 
-type Target = Pick<ObjectView, "object_type" | "uid" | "uid_well" | "uid_wellbore">;
+type Target = ObjectTarget;
 
 const FILTER_KEYS = ["type", "q", "owner", "well", "wellbore", "growing"] as const;
 const BASE_LIMIT = 200;
@@ -161,7 +161,7 @@ export default function ObjectsPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.uid, selected?.object_type, assignTarget, deleteTarget]);
+  }, [selected?.uid, selected?.object_type, selected?.owner_id, assignTarget, deleteTarget]);
 
   function showChildren(item: ObjectView) {
     if (item.object_type === "well") {
@@ -191,6 +191,7 @@ export default function ObjectsPage() {
         uid,
         uid_well: parent.uid,
         uid_wellbore: null,
+        owner_id: parent.owner_id,
       });
     } else {
       open({
@@ -198,6 +199,7 @@ export default function ObjectsPage() {
         uid,
         uid_well: parent.uid_well,
         uid_wellbore: parent.uid,
+        owner_id: parent.owner_id,
       });
     }
   }
@@ -561,7 +563,10 @@ export default function ObjectsPage() {
           owners={owners.data ?? []}
           onClose={() => setAssignTarget(null)}
           onDone={(updated, name) => {
+            const moved = assignTarget;
             setAssignTarget(null);
+            // El objeto cambió de cuenta: el detalle abierto pasa a apuntar a la nueva.
+            if (selected && objectKey(selected) === objectKey(moved)) open(updated);
             setMessage(`${typeLabel(updated.object_type)} ${updated.name || updated.uid} ahora pertenece a ${name}.`);
             results.reload();
             wells.reload();

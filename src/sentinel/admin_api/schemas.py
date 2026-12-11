@@ -381,6 +381,8 @@ class ObjectOwnerRequest(StrictModel):
     uid_well: str | None = Field(default=None, min_length=1, max_length=64)
     uid_wellbore: str | None = Field(default=None, min_length=1, max_length=64)
     owner_id: str = Field(min_length=1, max_length=64)
+    # Cuenta dueña actual ("none" si no tiene). Distingue objetos con el mismo uid.
+    current_owner: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ObjectDeleteRequest(StrictModel):

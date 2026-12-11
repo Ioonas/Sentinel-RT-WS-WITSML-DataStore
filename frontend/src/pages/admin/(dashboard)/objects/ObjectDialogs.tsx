@@ -41,6 +41,7 @@ export function AssignOwnerDialog({
             uid: target.uid,
             uid_well: target.uid_well,
             uid_wellbore: target.uid_wellbore,
+            current_owner: target.owner_id ?? "none",
             owner_id: owner,
           }),
         }),

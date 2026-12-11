@@ -27,6 +27,10 @@ from sentinel.persistence.tables import (
 
 OWNER_SCOPE_KEY = "witsml_owner_scope"
 
+# Alcance de solo lectura y borrado para objetos sin cuenta dueña (owner_id NULL). Lo usa
+# el panel; con él no se pueden crear objetos.
+UNASSIGNED_SCOPE = "\x00sin-asignar"
+
 # Tipo WITSML de cada tabla de objetos.
 OBJECT_TYPES: dict[type, str] = {
     WellRow: "well",
@@ -61,16 +65,17 @@ def _filter_by_owner(state: Any) -> None:
     scope = state.session.info.get(OWNER_SCOPE_KEY)
     if scope is None or not (state.is_select or state.is_update or state.is_delete):
         return
-    state.statement = state.statement.options(
-        *(
-            with_loader_criteria(
-                model,
-                lambda cls: cls.owner_id == scope,
-                include_aliases=True,
-            )
+    if scope == UNASSIGNED_SCOPE:
+        criteria = [
+            with_loader_criteria(model, lambda cls: cls.owner_id.is_(None), include_aliases=True)
             for model in SCOPED_MODELS
-        )
-    )
+        ]
+    else:
+        criteria = [
+            with_loader_criteria(model, lambda cls: cls.owner_id == scope, include_aliases=True)
+            for model in SCOPED_MODELS
+        ]
+    state.statement = state.statement.options(*criteria)
 
 
 @event.listens_for(Session, "before_flush")
@@ -78,12 +83,12 @@ def _assign_owner(session: Session, flush_context: Any, instances: Any) -> None:
     scope = session.info.get(OWNER_SCOPE_KEY)
     for obj in session.new:
         if type(obj) in OBJECT_TYPES:
-            if scope is None:
+            if scope is None or scope == UNASSIGNED_SCOPE:
                 raise RuntimeError("Escritura WITSML sin cuenta de servicio ligada.")
             obj.owner_id = scope
             obj.identity_key = _row_identity(obj)
         elif isinstance(obj, ChangeLogRow) and obj.owner_id is None:
-            obj.owner_id = scope
+            obj.owner_id = None if scope == UNASSIGNED_SCOPE else scope
     for obj in session.dirty:
         if type(obj) in OBJECT_TYPES:
             obj.identity_key = _row_identity(obj)

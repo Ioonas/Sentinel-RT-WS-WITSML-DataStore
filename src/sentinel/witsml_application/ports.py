@@ -225,6 +225,9 @@ class ObjectAssignmentPort(Protocol):
         uid_well: str | None,
         uid_wellbore: str | None,
         owner_id: str | None,
+        *,
+        current_owner: str | None = None,
+        match_current_owner: bool = False,
     ) -> int: ...
 
 

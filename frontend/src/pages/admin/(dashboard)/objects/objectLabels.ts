@@ -143,24 +143,46 @@ export function factValue(key: string, value: string): string {
 }
 
 /** Clave estable de un objeto: el uid solo es único dentro de su pozo y pozo lateral. */
-export function objectKey(item: Pick<ObjectView, "object_type" | "uid" | "uid_well" | "uid_wellbore">): string {
-  return [item.object_type, item.uid, item.uid_well ?? "", item.uid_wellbore ?? ""].join("|");
+/**
+ * Objeto concreto del inventario. Cada cuenta de servicio tiene su propio espacio de uids,
+ * así que el mismo uid puede existir en varias cuentas: `owner_id` dice cuál es
+ * (`null` = sin asignar, `undefined` = desconocido, p. ej. un enlace antiguo).
+ */
+export type ObjectTarget = Pick<ObjectView, "object_type" | "uid" | "uid_well" | "uid_wellbore"> & {
+  owner_id?: string | null;
+};
+
+/** Valor que la API usa para "sin cuenta dueña". */
+const UNASSIGNED = "none";
+
+function ownerToken(owner: string | null | undefined): string {
+  if (owner === undefined) return "";
+  return owner ?? UNASSIGNED;
 }
 
-export function parseObjectKey(key: string | null) {
+export function objectKey(item: ObjectTarget): string {
+  return [item.object_type, item.uid, item.uid_well ?? "", item.uid_wellbore ?? "", ownerToken(item.owner_id)].join("|");
+}
+
+export function parseObjectKey(key: string | null): ObjectTarget | null {
   if (!key) return null;
-  const [object_type, uid, uid_well, uid_wellbore] = key.split("|");
+  const [object_type, uid, uid_well, uid_wellbore, owner] = key.split("|");
   if (!object_type || !uid) return null;
-  return { object_type, uid, uid_well: uid_well || null, uid_wellbore: uid_wellbore || null };
+  return {
+    object_type,
+    uid,
+    uid_well: uid_well || null,
+    uid_wellbore: uid_wellbore || null,
+    owner_id: !owner ? undefined : owner === UNASSIGNED ? null : owner,
+  };
 }
 
-export function objectApiPath(
-  item: Pick<ObjectView, "object_type" | "uid" | "uid_well" | "uid_wellbore">,
-  suffix = "",
-): string {
+export function objectApiPath(item: ObjectTarget, suffix = ""): string {
   const params = new URLSearchParams();
   if (item.uid_well) params.set("uid_well", item.uid_well);
   if (item.uid_wellbore) params.set("uid_wellbore", item.uid_wellbore);
+  const owner = ownerToken(item.owner_id);
+  if (owner) params.set("owner", owner);
   const query = params.toString();
   return `/objects/${encodeURIComponent(item.object_type)}/${encodeURIComponent(item.uid)}${suffix}${query ? `?${query}` : ""}`;
 }
