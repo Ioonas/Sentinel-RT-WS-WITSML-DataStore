@@ -9,6 +9,11 @@
     var(--color-bg);
 }
 
+.pageTop {
+  place-items: start center;
+  padding-block: var(--space-7);
+}
+
 .panel {
   width: min(440px, 100%);
   background: var(--color-surface);

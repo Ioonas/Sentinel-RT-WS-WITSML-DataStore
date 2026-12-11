@@ -322,3 +322,4 @@ export type HealthView = { status: string };
 export type MessageView = { message: string };
 
 export type SetupStatus = { setup_completed: boolean };
+export type SetupMailCheck = { ready: boolean; message: string | null };

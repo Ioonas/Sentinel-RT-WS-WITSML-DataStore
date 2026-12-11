@@ -1,8 +1,9 @@
 import { Link, useRouter } from "@/components/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Field, Input, PasswordInput } from "@/components/ui";
 import { ApiError, api, type SetupStatus } from "@/lib/api";
 import styles from "../auth.module.css";
+import { SetupWizard } from "./SetupWizard";
 
 // Solo se aceptan rutas internas de la administración; cualquier otra cosa va al resumen.
 function requestedNextPath(): string {
@@ -22,16 +23,7 @@ export default function LoginPage() {
   const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({
-    email: "",
-    password: "",
-    contact_email: "",
-    contact_phone: "",
-    admin_name: "",
-    admin_password: "",
-    server_name: "",
-    server_description: "",
-  });
+  const [form, setForm] = useState({ email: "", password: "" });
 
   const [sessionEnded, setSessionEnded] = useState(false);
 
@@ -71,25 +63,10 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      if (setupCompleted === false) {
-        await api("/setup", {
-          method: "POST",
-          body: JSON.stringify({
-            contact_email: form.contact_email,
-            contact_phone: form.contact_phone,
-            admin_email: form.email,
-            admin_name: form.admin_name,
-            admin_password: form.admin_password,
-            server_name: form.server_name || undefined,
-            server_description: form.server_description || undefined,
-          }),
-        });
-      } else {
-        await api("/auth/sessions", {
-          method: "POST",
-          body: JSON.stringify({ email: form.email, password: form.password }),
-        });
-      }
+      await api("/auth/sessions", {
+        method: "POST",
+        body: JSON.stringify({ email: form.email, password: form.password }),
+      });
       router.push(requestedNextPath());
       router.refresh();
     } catch (caught) {
@@ -97,6 +74,24 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // El asistente avisa si otra persona completó el setup mientras tanto: se muestra el login.
+  const showLogin = useCallback(() => {
+    setError("La configuración inicial ya fue completada. Inicie sesión.");
+    setSetupCompleted(true);
+  }, []);
+  const enterPanel = useCallback(() => {
+    router.push("/admin/overview");
+    router.refresh();
+  }, [router]);
+
+  if (setupCompleted === false) {
+    return (
+      <main className={`${styles.page} ${styles.pageTop}`}>
+        <SetupWizard onAlreadyDone={showLogin} onCompleted={enterPanel} />
+      </main>
+    );
   }
 
   return (
@@ -137,90 +132,7 @@ export default function LoginPage() {
         ) : null}
 
         <form className={styles.form} onSubmit={submit}>
-          {setupCompleted === false ? (
-            <>
-              <Alert tone="info">
-                Primer arranque: configure el contacto público y el primer superadministrador.
-                El servidor exige SMTP configurado en su despliegue; si falta o no autentica, el setup se rechaza.
-              </Alert>
-              <div className={styles.row}>
-                <Field label="Correo de contacto" htmlFor="contact-email">
-                  <Input
-                    id="contact-email"
-                    type="email"
-                    required
-                    value={form.contact_email}
-                    onChange={(event) => update("contact_email", event.target.value)}
-                  />
-                </Field>
-                <Field label="Teléfono de contacto" htmlFor="contact-phone">
-                  <Input
-                    id="contact-phone"
-                    required
-                    value={form.contact_phone}
-                    onChange={(event) => update("contact_phone", event.target.value)}
-                  />
-                </Field>
-              </div>
-              <div className={styles.row}>
-                <Field
-                  label="Nombre del servicio"
-                  hint="Opcional. Por defecto: Sentinel RT&WS WITSML DataStore."
-                  htmlFor="server-name"
-                >
-                  <Input
-                    id="server-name"
-                    maxLength={255}
-                    value={form.server_name}
-                    onChange={(event) => update("server_name", event.target.value)}
-                  />
-                </Field>
-                <Field label="Descripción del servicio" hint="Opcional." htmlFor="server-description">
-                  <Input
-                    id="server-description"
-                    maxLength={512}
-                    value={form.server_description}
-                    onChange={(event) => update("server_description", event.target.value)}
-                  />
-                </Field>
-              </div>
-              <Field label="Nombre del administrador" htmlFor="admin-name">
-                <Input
-                  id="admin-name"
-                  required
-                  value={form.admin_name}
-                  onChange={(event) => update("admin_name", event.target.value)}
-                />
-              </Field>
-              <Field label="Correo del administrador" htmlFor="email">
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="username"
-                  required
-                  value={form.email}
-                  onChange={(event) => update("email", event.target.value)}
-                />
-              </Field>
-              <Field
-                label="Contraseña inicial"
-                hint="Mínimo 15 caracteres."
-                htmlFor="password"
-              >
-                <PasswordInput
-                  id="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={15}
-                  value={form.admin_password}
-                  onChange={(event) => update("admin_password", event.target.value)}
-                />
-              </Field>
-              <Button type="submit" variant="primary" disabled={busy}>
-                {busy ? "Configurando…" : "Completar configuración"}
-              </Button>
-            </>
-          ) : setupCompleted ? (
+          {setupCompleted ? (
             <>
               <Field label="Correo" htmlFor="email">
                 <Input
@@ -253,9 +165,11 @@ export default function LoginPage() {
             <Link href="/admin/recover">Recuperar acceso</Link>
           </div>
         ) : null}
-        <p className={styles.note}>
-          Los mensajes de credenciales son genéricos y no confirman la existencia de cuentas.
-        </p>
+        {setupCompleted ? (
+          <p className={styles.note}>
+            Los mensajes de credenciales son genéricos y no confirman la existencia de cuentas.
+          </p>
+        ) : null}
       </section>
     </main>
   );

@@ -435,3 +435,29 @@ async def test_logout_revokes_session(admin_client: AsyncClient, csrf: str) -> N
 
     profile = await admin_client.get("/admin-api/v1/profile")
     assert profile.status_code == 401
+
+
+async def test_setup_mail_check_reports_ready_before_setup(client) -> None:
+    response = await client.get("/admin-api/v1/setup/mail-check")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"ready": True, "message": None}
+
+
+async def test_setup_mail_check_reports_reason_when_smtp_fails(container, client) -> None:
+    from sentinel.shared.errors import ValidationError
+
+    def failing() -> None:
+        raise ValidationError("Falta configurar SMTP: SENTINEL_SMTP_HOST.")
+
+    container.smtp_check = failing
+    response = await client.get("/admin-api/v1/setup/mail-check")
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "ready": False,
+        "message": "Falta configurar SMTP: SENTINEL_SMTP_HOST.",
+    }
+
+
+async def test_setup_mail_check_closed_after_setup(admin_client) -> None:
+    response = await admin_client.get("/admin-api/v1/setup/mail-check")
+    assert response.status_code == 409

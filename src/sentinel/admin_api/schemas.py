@@ -74,6 +74,11 @@ class SetupStatusView(BaseModel):
     setup_completed: bool
 
 
+class SetupMailCheckView(BaseModel):
+    ready: bool
+    message: str | None = None
+
+
 class ReauthRequest(StrictModel):
     password: str = Field(min_length=1, max_length=1024)
 

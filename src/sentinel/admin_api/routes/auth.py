@@ -28,6 +28,7 @@ from sentinel.admin_api.schemas import (
     RecoveryRequest,
     ResetPasswordRequest,
     SessionView,
+    SetupMailCheckView,
     SetupRequest,
     SetupStatusView,
     UserView,
@@ -47,6 +48,21 @@ async def setup_status(
 ) -> SetupStatusView:
     """Estado público del primer arranque (no revela configuración)."""
     return SetupStatusView(setup_completed=await services.setup.status())
+
+
+@router.get("/setup/mail-check", response_model=SetupMailCheckView)
+async def setup_mail_check(
+    request: Request,
+    services: RequestServices = Depends(get_services),
+) -> SetupMailCheckView:
+    """Comprueba el correo saliente antes del primer arranque.
+
+    El setup se rechaza si SMTP no funciona; esta consulta lo anticipa sin pedir datos.
+    Responde 409 cuando el setup ya se completó.
+    """
+    rate_limit(request, "setup-mail", limit=10)
+    reason = await services.setup.check_mail()
+    return SetupMailCheckView(ready=reason is None, message=reason)
 
 
 @router.post(

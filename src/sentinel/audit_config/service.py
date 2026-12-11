@@ -6,6 +6,7 @@ administración y ``WMLS_GetCap`` leen de aquí (DRY, §6).
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -314,6 +315,20 @@ class SetupService:
     async def status(self) -> bool:
         config = await self._config.get()
         return config.setup_completed
+
+    async def check_mail(self) -> str | None:
+        """Comprueba SMTP antes del primer arranque. Devuelve None si funciona o el motivo.
+
+        Solo está disponible mientras el setup no se ha completado; después, el estado
+        del correo se consulta en el panel con sesión.
+        """
+        if await self.status():
+            raise ConflictError("La configuración inicial ya fue completada.")
+        try:
+            await asyncio.to_thread(self._smtp_check)
+        except ValidationError as exc:
+            return str(exc)
+        return None
 
     async def run(
         self,
