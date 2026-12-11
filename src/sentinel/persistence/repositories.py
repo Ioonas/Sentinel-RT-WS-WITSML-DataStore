@@ -1175,6 +1175,7 @@ class SqlAlchemyServiceControl:
         started_at: datetime | None,
         now: datetime,
         last_error: str | None,
+        metrics: dict[str, Any] | None = None,
     ) -> None:
         row = await self._session.get(ServiceStatusRow, name)
         if row is None:
@@ -1186,6 +1187,8 @@ class SqlAlchemyServiceControl:
         row.started_at = started_at or row.started_at
         row.heartbeat_at = now
         row.last_error = last_error
+        if metrics is not None:
+            row.metrics = metrics
         await self._session.flush()
 
 
@@ -1201,6 +1204,7 @@ def _to_service(row: ServiceStatusRow) -> ServiceRecord:
         started_at=row.started_at,
         heartbeat_at=row.heartbeat_at,
         last_error=row.last_error,
+        metrics=row.metrics,
     )
 
 

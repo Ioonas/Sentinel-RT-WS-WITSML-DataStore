@@ -11,6 +11,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime
+from typing import Any
 
 from sentinel.audit_config.domain import (
     SERVICE_NAMES,
@@ -71,6 +72,7 @@ class ServiceControlService:
         in_flight: int,
         started_at: datetime | None,
         last_error: str | None = None,
+        metrics: dict[str, Any] | None = None,
     ) -> None:
         await self._repo.heartbeat(
             name,
@@ -80,6 +82,7 @@ class ServiceControlService:
             started_at=started_at,
             now=self._clock.now(),
             last_error=last_error,
+            metrics=metrics,
         )
 
     def is_stale(self, record: ServiceRecord) -> bool:

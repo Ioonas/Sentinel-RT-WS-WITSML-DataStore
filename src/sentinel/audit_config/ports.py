@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from sentinel.audit_config.domain import (
     AuditActorSummary,
@@ -39,6 +39,7 @@ class ServiceControlPort(Protocol):
         started_at: datetime | None,
         now: datetime,
         last_error: str | None,
+        metrics: dict[str, Any] | None = None,
     ) -> None: ...
 
 

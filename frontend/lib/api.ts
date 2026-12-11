@@ -192,6 +192,46 @@ export type ServiceStatusView = {
   requested_at: string | null;
   requested_by: string | null;
   last_error: string | null;
+  resources?: ServiceResourcesView | null;
+};
+
+/** Consumo medido por el propio proceso en su último heartbeat. */
+export type ServiceResourcesView = {
+  available: boolean;
+  supervised: boolean;
+  cpu_percent: number | null;
+  rss_bytes: number | null;
+  threads: number | null;
+  handles: number | null;
+  hostname: string | null;
+  /** [época unix en segundos, cpu %, memoria en bytes] */
+  history: [number, number, number][];
+};
+
+export type HostResourcesView = {
+  hostname: string;
+  cpu_percent: number;
+  cpu_count: number;
+  memory_total: number;
+  memory_used: number;
+  disk_path: string;
+  disk_total: number;
+  disk_used: number;
+  sampled_at: string | null;
+  services: string[];
+};
+
+export type DatabaseResourcesView = {
+  size_bytes: number;
+  connections: number;
+  max_connections: number;
+  sampled_at: string;
+};
+
+export type ServerResourcesView = {
+  services: ServiceStatusView[];
+  hosts: HostResourcesView[];
+  database: DatabaseResourcesView | null;
 };
 
 export type MailOutboxView = {

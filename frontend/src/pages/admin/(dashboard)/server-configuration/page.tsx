@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router";
-import { Alert, Button, Card, EmptyState, Field, Input, PageHeader, Spinner, StatusBadge } from "@/components/ui";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Alert, Button, Card, Field, Input, PageHeader, Spinner, StatusBadge } from "@/components/ui";
 import { QueryEmptyRow, Section } from "@/components/dashboard";
 import {
   ApiError,
@@ -9,12 +8,13 @@ import {
   type MailOutboxPage,
   type MailOutboxView,
   type ServerConfigView,
-  type ServiceStatusView,
   type SessionView,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
+import { ServicesPanel } from "./ServicesPanel";
 import styles from "../dashboard.module.css";
+import local from "./configuration.module.css";
 import views from "../views.module.css";
 
 // Cada área se muestra en su pestaña; la elegida queda en la URL (?tab=).
@@ -26,26 +26,7 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
-type ServiceName = "witsml" | "admin" | "mail-worker";
-type ServiceTarget = ServiceName | "all";
 type Feedback = { tone: "ok" | "error"; text: string } | null;
-
-// Nombre de cada servicio en tarjetas y en mensajes, y orden en que se muestran.
-const SERVICE_LABELS: Record<string, string> = {
-  witsml: "API WITSML",
-  admin: "API administrativa",
-  "mail-worker": "Worker de correo",
-};
-const SERVICE_ORDER: string[] = ["witsml", "admin", "mail-worker"];
-
-// Frases para mensajes: "la API WITSML", "el worker de correo".
-const SERVICE_SENTENCE: Record<string, string> = {
-  witsml: "la API WITSML",
-  admin: "la API administrativa",
-  "mail-worker": "el worker de correo",
-};
-
-const TRANSITIONAL_STATES = new Set(["draining", "restarting"]);
 
 function Notice({ feedback }: { feedback: Feedback }) {
   if (!feedback) return null;
@@ -56,77 +37,40 @@ function errorText(caught: unknown, fallback: string) {
   return caught instanceof ApiError ? caught.message : fallback;
 }
 
-/** Estado visible de un proceso: sin latido se trata como sin respuesta. */
-function serviceBadge(service: ServiceStatusView): { status: "ok" | "warn" | "danger" | "neutral"; label: string } {
-  if (service.stale) return { status: "danger", label: "Sin respuesta" };
-  switch (service.state) {
-    case "running":
-      return { status: "ok", label: "En ejecución" };
-    case "draining":
-      return { status: "warn", label: "Terminando operaciones" };
-    case "restarting":
-      return { status: "warn", label: "Reiniciando" };
-    default:
-      return { status: "neutral", label: "Detenido" };
-  }
+/** Pie de un formulario: guardar solo con cambios, y descartar para volver a lo guardado. */
+function FormFooter({
+  dirty,
+  busy,
+  label,
+  onDiscard,
+}: {
+  dirty: boolean;
+  busy: boolean;
+  label: string;
+  onDiscard: () => void;
+}) {
+  return (
+    <div className={views.formFooter}>
+      <Button type="submit" variant="primary" disabled={busy || !dirty}>
+        {busy ? "Guardando…" : label}
+      </Button>
+      {dirty && !busy ? (
+        <>
+          <Button type="button" variant="ghost" onClick={onDiscard}>
+            Descartar cambios
+          </Button>
+          <span className={local.unsaved}>Cambios sin guardar</span>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
-function ServiceRow({
-  service,
-  canEdit,
-  busy,
-  onRestart,
-}: {
-  service: ServiceStatusView;
-  canEdit: boolean;
-  busy: boolean;
-  onRestart: (name: ServiceName) => void;
-}) {
-  const badge = serviceBadge(service);
-  const pending = !service.stale && TRANSITIONAL_STATES.has(service.state);
-  return (
-    <Card>
-      <Section title={SERVICE_LABELS[service.name] ?? service.name}>
-        <dl className={styles.detailsGrid}>
-          <dt>Estado</dt>
-          <dd>
-            <StatusBadge status={badge.status} label={badge.label} />
-          </dd>
-          <dt>Operaciones en curso</dt>
-          <dd>{service.in_flight}</dd>
-          <dt>Proceso (PID)</dt>
-          <dd>{service.pid ?? "—"}</dd>
-          <dt>Último latido</dt>
-          <dd>{formatDateTime(service.heartbeat_at)}</dd>
-          <dt>Último reinicio</dt>
-          <dd>
-            {service.requested_at ? `${formatDateTime(service.requested_at)} por ${service.requested_by ?? "—"}` : "—"}
-          </dd>
-          {service.last_error ? (
-            <>
-              <dt>Último aviso</dt>
-              <dd>{service.last_error}</dd>
-            </>
-          ) : null}
-        </dl>
-        {pending ? (
-          <p className={styles.faint}>Espera a que terminen las operaciones en curso. Se actualiza sola.</p>
-        ) : null}
-        {canEdit ? (
-          <div className={styles.actions}>
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={busy || service.stale || pending}
-              onClick={() => onRestart(service.name as ServiceName)}
-            >
-              {busy ? "Solicitando…" : "Reiniciar"}
-            </Button>
-          </div>
-        ) : null}
-      </Section>
-    </Card>
-  );
+/** Número con separadores de miles, para leer los límites grandes de un vistazo. */
+function readable(value: string, unit: string): string | undefined {
+  const number = Number(value);
+  if (!value || !Number.isFinite(number)) return undefined;
+  return `${number.toLocaleString("es")} ${unit}`;
 }
 
 export default function ServerConfigurationPage() {
@@ -186,24 +130,6 @@ export default function ServerConfigurationPage() {
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [retryFeedback, setRetryFeedback] = useState<Feedback>(null);
 
-  // Servicios: estado de cada proceso y reinicio independiente.
-  const services = useApiQuery<ServiceStatusView[]>("/server-config/services");
-  const reloadServices = services.reload;
-  const [restartBusy, setRestartBusy] = useState<ServiceTarget | null>(null);
-  const [restartFeedback, setRestartFeedback] = useState<Feedback>(null);
-  const [pendingRestart, setPendingRestart] = useState<ServiceTarget | null>(null);
-
-  const transitional = (services.data ?? []).some(
-    (service) => !service.stale && TRANSITIONAL_STATES.has(service.state),
-  );
-
-  // Mientras un servicio drena o reinicia, el estado se refresca solo.
-  useEffect(() => {
-    if (!transitional && restartBusy === null) return;
-    const id = window.setInterval(() => reloadServices(), 5000);
-    return () => window.clearInterval(id);
-  }, [transitional, restartBusy, reloadServices]);
-
   useEffect(() => {
     if (!data) return;
     setEmail(data.contact_email);
@@ -221,6 +147,71 @@ export default function ServerConfigurationPage() {
     setMailAttempts(String(data.mail_max_attempts));
     setMailBackoff(String(data.mail_backoff_base_seconds));
   }, [data]);
+
+  // Qué formularios tienen cambios respecto de lo guardado.
+  const contactDirty = Boolean(data) && (email !== data?.contact_email || phone !== data?.contact_phone);
+  const serviceDirty =
+    Boolean(data) && (serviceName !== data?.contact_name || serviceDescription !== data?.description);
+  const limitsDirty =
+    Boolean(data) &&
+    (limits.nodes !== String(data?.max_data_nodes) ||
+      limits.points !== String(data?.max_data_points) ||
+      limits.growing !== String(data?.growing_timeout_seconds) ||
+      limits.change !== String(data?.change_detection_seconds) ||
+      limits.latest !== String(data?.max_request_latest_values));
+  const mailDirty =
+    Boolean(data) &&
+    (mailFrom !== data?.mail_from ||
+      mailAttempts !== String(data?.mail_max_attempts) ||
+      mailBackoff !== String(data?.mail_backoff_base_seconds));
+  const dirtyTabs: Record<TabId, boolean> = {
+    general: contactDirty || serviceDirty,
+    witsml: limitsDirty,
+    correo: mailDirty,
+    servicios: false,
+  };
+  const anyDirty = Object.values(dirtyTabs).some(Boolean);
+
+  // Al cerrar o recargar con cambios sin guardar, el navegador pide confirmar.
+  useEffect(() => {
+    if (!anyDirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [anyDirty]);
+
+  function discardGeneral(which: "contact" | "service") {
+    if (!data) return;
+    if (which === "contact") {
+      setEmail(data.contact_email);
+      setPhone(data.contact_phone);
+      setContactFeedback(null);
+    } else {
+      setServiceName(data.contact_name);
+      setServiceDescription(data.description);
+      setServiceFeedback(null);
+    }
+  }
+
+  function discardLimits() {
+    if (!data) return;
+    setLimits({
+      nodes: String(data.max_data_nodes),
+      points: String(data.max_data_points),
+      growing: String(data.growing_timeout_seconds),
+      change: String(data.change_detection_seconds),
+      latest: String(data.max_request_latest_values),
+    });
+    setLimitsFeedback(null);
+  }
+
+  function discardMail() {
+    if (!data) return;
+    setMailFrom(data.mail_from);
+    setMailAttempts(String(data.mail_max_attempts));
+    setMailBackoff(String(data.mail_backoff_base_seconds));
+    setMailFeedback(null);
+  }
 
   async function submitContact(event: FormEvent) {
     event.preventDefault();
@@ -325,39 +316,6 @@ export default function ServerConfigurationPage() {
     }
   }
 
-  async function requestRestart(target: ServiceTarget) {
-    setRestartBusy(target);
-    setRestartFeedback(null);
-    const label = target === "all" ? "todos los servicios" : (SERVICE_SENTENCE[target] ?? target);
-    try {
-      await api<ServiceStatusView[]>("/server-config/restart", {
-        method: "POST",
-        body: JSON.stringify({ service: target }),
-      });
-      setRestartFeedback({
-        tone: "ok",
-        text: `Reinicio solicitado para ${label}. Esperando a que terminen sus operaciones en curso.`,
-      });
-      reloadServices();
-    } catch (caught) {
-      setRestartFeedback({ tone: "error", text: errorText(caught, "No se pudo solicitar el reinicio.") });
-    } finally {
-      setRestartBusy(null);
-    }
-  }
-
-  const restartLabel =
-    pendingRestart === null
-      ? ""
-      : pendingRestart === "all"
-        ? "todos los servicios"
-        : (SERVICE_SENTENCE[pendingRestart] ?? pendingRestart);
-
-  const sortedServices = [...(services.data ?? [])].sort(
-    (a, b) => SERVICE_ORDER.indexOf(a.name) - SERVICE_ORDER.indexOf(b.name),
-  );
-  const noSupervisor = sortedServices.length > 0 && sortedServices.every((service) => service.stale);
-
   return (
     <div className={styles.stack}>
       <PageHeader
@@ -387,6 +345,9 @@ export default function ServerConfigurationPage() {
             onClick={() => selectTab(item.id)}
           >
             {item.label}
+            {dirtyTabs[item.id] ? (
+              <span className={local.dirtyDot} role="img" aria-label="con cambios sin guardar" />
+            ) : null}
           </button>
         ))}
       </div>
@@ -420,11 +381,12 @@ export default function ServerConfigurationPage() {
                       </Field>
                       <Notice feedback={contactFeedback} />
                       {canEdit ? (
-                        <div className={views.formFooter}>
-                          <Button type="submit" variant="primary" disabled={contactBusy}>
-                            {contactBusy ? "Guardando…" : "Guardar contacto"}
-                          </Button>
-                        </div>
+                        <FormFooter
+                          dirty={contactDirty}
+                          busy={contactBusy}
+                          label="Guardar contacto"
+                          onDiscard={() => discardGeneral("contact")}
+                        />
                       ) : null}
                     </div>
                   </fieldset>
@@ -458,11 +420,12 @@ export default function ServerConfigurationPage() {
                       </Field>
                       <Notice feedback={serviceFeedback} />
                       {canEdit ? (
-                        <div className={views.formFooter}>
-                          <Button type="submit" variant="primary" disabled={serviceBusy}>
-                            {serviceBusy ? "Guardando…" : "Guardar nombre"}
-                          </Button>
-                        </div>
+                        <FormFooter
+                          dirty={serviceDirty}
+                          busy={serviceBusy}
+                          label="Guardar nombre"
+                          onDiscard={() => discardGeneral("service")}
+                        />
                       ) : null}
                     </div>
                   </fieldset>
@@ -537,7 +500,7 @@ export default function ServerConfigurationPage() {
                         <Field
                           label="Máximo de nodos de datos"
                           htmlFor="limit-nodes"
-                          hint="maxDataNodes: filas por respuesta."
+                          hint={readable(limits.nodes, "filas por respuesta (maxDataNodes).") ?? "maxDataNodes: filas por respuesta."}
                         >
                           <Input
                             id="limit-nodes"
@@ -552,7 +515,7 @@ export default function ServerConfigurationPage() {
                         <Field
                           label="Máximo de puntos de datos"
                           htmlFor="limit-points"
-                          hint="maxDataPoints: filas × curvas por respuesta."
+                          hint={readable(limits.points, "puntos por respuesta: filas × curvas (maxDataPoints).") ?? "maxDataPoints: filas × curvas por respuesta."}
                         >
                           <Input
                             id="limit-points"
@@ -611,11 +574,7 @@ export default function ServerConfigurationPage() {
                         </Field>
                       </div>
                       <Notice feedback={limitsFeedback} />
-                      <div className={views.formFooter}>
-                        <Button type="submit" variant="primary" disabled={limitsBusy}>
-                          {limitsBusy ? "Guardando…" : "Guardar límites"}
-                        </Button>
-                      </div>
+                      <FormFooter dirty={limitsDirty} busy={limitsBusy} label="Guardar límites" onDiscard={discardLimits} />
                     </div>
                   </fieldset>
                 </form>
@@ -687,11 +646,7 @@ export default function ServerConfigurationPage() {
                     </div>
                     <Notice feedback={mailFeedback} />
                     {canEdit ? (
-                      <div className={views.formFooter}>
-                        <Button type="submit" variant="primary" disabled={mailBusy}>
-                          {mailBusy ? "Guardando…" : "Guardar correo"}
-                        </Button>
-                      </div>
+                      <FormFooter dirty={mailDirty} busy={mailBusy} label="Guardar correo" onDiscard={discardMail} />
                     ) : null}
                   </div>
                 </fieldset>
@@ -772,81 +727,10 @@ export default function ServerConfigurationPage() {
         </section>
       ) : null}
 
-      {data && tab === "servicios" ? (
+      {tab === "servicios" ? (
         <section id="panel-servicios" role="tabpanel" aria-labelledby="tab-servicios" className={views.tabPanel}>
-          <p className={styles.muted}>
-            Para fallas críticas. Cada proceso termina lo que tiene en curso antes de salir; si no termina a tiempo, el
-            reinicio se cancela. Durante la espera, las escrituras y WITSML responden 503.
-          </p>
-          {noSupervisor ? (
-            <Alert tone="warn">
-              Ningún proceso está reportando su estado. El reinicio desde aquí necesita que los servicios corran bajo el
-              supervisor (deploy/supervisor); si los inició a mano, reinícielos de la misma forma.
-            </Alert>
-          ) : null}
-          <Notice feedback={restartFeedback} />
-
-          {services.loading && !services.data ? <Spinner /> : null}
-          {services.error && !services.data ? (
-            <Alert>
-              No se pudo cargar el estado de los servicios.{" "}
-              <Button variant="ghost" size="sm" onClick={reloadServices}>
-                Reintentar
-              </Button>
-            </Alert>
-          ) : null}
-          {services.data && services.data.length === 0 ? (
-            <EmptyState>No hay servicios registrados. Aplique las migraciones pendientes.</EmptyState>
-          ) : null}
-
-          <div className={styles.grid}>
-            {sortedServices.map((service) => (
-              <ServiceRow
-                key={service.name}
-                service={service}
-                canEdit={canEdit}
-                busy={restartBusy === service.name || restartBusy === "all"}
-                onRestart={(name) => setPendingRestart(name)}
-              />
-            ))}
-          </div>
-
-          {canEdit ? (
-            <div className={views.formFooter}>
-              <Button
-                variant="danger"
-                disabled={restartBusy !== null || noSupervisor}
-                onClick={() => setPendingRestart("all")}
-              >
-                {restartBusy === "all" ? "Solicitando…" : "Reiniciar todos los servicios"}
-              </Button>
-              <span className={styles.faint}>Pide confirmar su identidad y queda en auditoría.</span>
-            </div>
-          ) : null}
+          <ServicesPanel canEdit={canEdit} />
         </section>
-      ) : null}
-
-      {pendingRestart !== null ? (
-        <ConfirmDialog
-          title={
-            pendingRestart === "all"
-              ? "Reiniciar todos los servicios"
-              : `Reiniciar ${SERVICE_LABELS[pendingRestart] ?? ""}`
-          }
-          description={
-            `Se reiniciará ${restartLabel}. Cada proceso termina sus operaciones en curso antes de salir ` +
-            "(hasta 5 minutos). Mientras tanto, la API rechaza solicitudes nuevas de escritura y WMLS con 503."
-          }
-          confirmLabel="Reiniciar"
-          tone="danger"
-          busy={restartBusy !== null}
-          onConfirm={() => {
-            const target = pendingRestart;
-            setPendingRestart(null);
-            requestRestart(target);
-          }}
-          onCancel={() => setPendingRestart(null)}
-        />
       ) : null}
     </div>
   );

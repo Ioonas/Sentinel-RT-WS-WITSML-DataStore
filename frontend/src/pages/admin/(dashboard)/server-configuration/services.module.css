@@ -1,0 +1,341 @@
+/* Pestaña Servicios: cada proceso es una "pista" horizontal, como en un registro de pozo. */
+
+.panel {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+}
+
+.panelHead p {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--color-text-muted);
+}
+
+.freshness {
+  color: var(--color-text-faint);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Equipo: cifras con una barra fina; no son gráficas. */
+.host {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.hostHeader h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.hostHeader p,
+.hostFoot {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-faint);
+  font-size: 0.875rem;
+}
+
+.hostFoot {
+  margin: 0;
+}
+
+.meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin: 0;
+}
+
+.meter dt {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.meter dd {
+  display: grid;
+  gap: 6px;
+  margin: var(--space-1) 0 0;
+}
+
+.meterValue {
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.meterBar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-surface-hover);
+  overflow: hidden;
+}
+
+.meterBar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--color-text-muted);
+}
+
+.meterBar[data-high] > span {
+  background: var(--color-warn);
+}
+
+.meterNote {
+  color: var(--color-warn-text);
+  font-size: 0.75rem;
+}
+
+/* Pistas de servicio. */
+.tracks {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.track {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.1fr) minmax(170px, 1fr) minmax(170px, 1fr) minmax(200px, 0.9fr) minmax(150px, 0.8fr);
+  gap: var(--space-5);
+  align-items: start;
+  padding: var(--space-5);
+}
+
+.track + .track {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.track[data-stale] {
+  background: var(--color-danger-soft);
+}
+
+.trackIdentity {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.trackIdentity h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.trackPurpose,
+.trackMeta {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: 0.8125rem;
+}
+
+.trackMeta {
+  font-variant-numeric: tabular-nums;
+}
+
+.trackMetric {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  min-width: 0;
+}
+
+.metricLabel {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.metricValue {
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trackMetric .trace,
+.trackMetric .traceEmpty {
+  grid-column: 1 / -1;
+}
+
+.trace {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-1);
+}
+
+.tracePlot {
+  position: relative;
+}
+
+.trace svg {
+  display: block;
+  width: 100%;
+  height: 44px;
+  overflow: visible;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.traceLine {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.traceBase {
+  stroke: var(--color-border);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.traceCursor {
+  stroke: var(--color-text-faint);
+  stroke-width: 1px;
+  stroke-dasharray: 2 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.traceDot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-surface);
+  pointer-events: none;
+}
+
+.traceScale {
+  min-height: 1.2em;
+  color: var(--color-text-faint);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+.traceEmpty {
+  display: grid;
+  place-items: center start;
+  height: 44px;
+  margin-top: var(--space-1);
+  color: var(--color-text-faint);
+  font-size: 0.8125rem;
+}
+
+.trackCounts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.trackCounts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.trackCounts dt {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.trackCounts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.trackMissing {
+  grid-column: 2 / 5;
+  margin: 0;
+  align-self: center;
+  color: var(--color-text-muted);
+}
+
+.trackActions {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: end;
+  text-align: right;
+}
+
+.trackActions p {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: 0.8125rem;
+}
+
+.trackActions .trackError {
+  color: var(--color-warn-text);
+}
+
+.restartAll {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  padding-top: var(--space-2);
+}
+
+.restartAll p {
+  flex: 1 1 320px;
+  margin: 0;
+  max-width: 72ch;
+  color: var(--color-text-faint);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 1180px) {
+  .track {
+    grid-template-columns: minmax(170px, 1fr) minmax(170px, 1fr) minmax(170px, 1fr);
+  }
+
+  .trackCounts {
+    grid-column: 1 / 2;
+  }
+
+  .trackActions {
+    grid-column: 2 / -1;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .trackMissing {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .track {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .trackCounts,
+  .trackActions,
+  .trackMissing {
+    grid-column: auto;
+  }
+}

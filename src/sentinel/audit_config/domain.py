@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 # Máximo de Integer en PostgreSQL: en la práctica, sin límite operativo.
 UNLIMITED_DATA = 2_147_483_647
@@ -74,6 +75,8 @@ class ServiceRecord:
     started_at: datetime | None = None
     heartbeat_at: datetime | None = None
     last_error: str | None = None
+    # Consumo medido por el propio proceso (ver sentinel.bootstrap.metrics).
+    metrics: dict[str, Any] | None = None
 
 
 @dataclass

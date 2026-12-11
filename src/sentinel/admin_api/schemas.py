@@ -159,6 +159,40 @@ class ServiceRestartRequest(StrictModel):
     service: Literal["witsml", "admin", "mail-worker", "all"] = "all"
 
 
+class ServiceResourcesView(BaseModel):
+    """Consumo que el proceso midió de sí mismo en su último heartbeat."""
+
+    available: bool
+    supervised: bool
+    cpu_percent: float | None = None  # % de la capacidad total del equipo
+    rss_bytes: int | None = None
+    threads: int | None = None
+    handles: int | None = None
+    hostname: str | None = None
+    # [época unix en segundos, cpu %, memoria en bytes], de la más antigua a la reciente.
+    history: list[list[float]] = Field(default_factory=list)
+
+
+class HostResourcesView(BaseModel):
+    hostname: str
+    cpu_percent: float
+    cpu_count: int
+    memory_total: int
+    memory_used: int
+    disk_path: str
+    disk_total: int
+    disk_used: int
+    sampled_at: datetime | None = None
+    services: list[str]
+
+
+class DatabaseResourcesView(BaseModel):
+    size_bytes: int
+    connections: int
+    max_connections: int
+    sampled_at: datetime
+
+
 class ServiceStatusView(BaseModel):
     name: str
     state: str
@@ -171,6 +205,13 @@ class ServiceStatusView(BaseModel):
     requested_at: datetime | None = None
     requested_by: str | None = None
     last_error: str | None = None
+    resources: ServiceResourcesView | None = None
+
+
+class ServerResourcesView(BaseModel):
+    services: list[ServiceStatusView]
+    hosts: list[HostResourcesView]
+    database: DatabaseResourcesView | None = None
 
 
 class ServiceAccountCreate(StrictModel):

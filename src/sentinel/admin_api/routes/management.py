@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy import text
 
 from sentinel.admin_api.audit_export import (
     export_filename,
@@ -33,8 +36,10 @@ from sentinel.admin_api.schemas import (
     AuditPage,
     ContactUpdateRequest,
     CredentialView,
+    DatabaseResourcesView,
     GrantIn,
     GrantView,
+    HostResourcesView,
     InvitationCreate,
     InvitationSummaryView,
     InvitationView,
@@ -49,6 +54,7 @@ from sentinel.admin_api.schemas import (
     RoleView,
     RotateCredentialRequest,
     ServerConfigView,
+    ServerResourcesView,
     ServiceAccountCreate,
     ServiceAccountCreatedView,
     ServiceAccountDeletedView,
@@ -56,6 +62,7 @@ from sentinel.admin_api.schemas import (
     ServiceAccountUpdate,
     ServiceAccountView,
     ServiceInfoUpdateRequest,
+    ServiceResourcesView,
     ServiceRestartRequest,
     ServiceStatusView,
     UserView,
@@ -158,7 +165,94 @@ def _service_view(record: ServiceRecord, *, stale: bool) -> ServiceStatusView:
         requested_at=record.requested_at,
         requested_by=record.requested_by,
         last_error=record.last_error,
+        resources=_resources_view(record.metrics),
     )
+
+
+def _unsupervised(record: ServiceRecord | None) -> bool:
+    """Solo cuenta como sin supervisor si el proceso lo reportó (versiones previas no)."""
+    return bool(record and record.metrics and record.metrics.get("supervised") is False)
+
+
+def _resources_view(metrics: dict[str, Any] | None) -> ServiceResourcesView | None:
+    if not metrics:
+        return None
+    host = metrics.get("host") or {}
+    return ServiceResourcesView(
+        available=bool(metrics.get("available")),
+        supervised=bool(metrics.get("supervised")),
+        cpu_percent=metrics.get("cpu_percent"),
+        rss_bytes=metrics.get("rss_bytes"),
+        threads=metrics.get("threads"),
+        handles=metrics.get("handles"),
+        hostname=host.get("hostname"),
+        history=metrics.get("history") or [],
+    )
+
+
+def _hosts_view(records: list[ServiceRecord], stale: set[str]) -> list[HostResourcesView]:
+    """Un equipo por nombre de host, con la medición más reciente de sus procesos."""
+    hosts: dict[str, HostResourcesView] = {}
+    for record in records:
+        host = (record.metrics or {}).get("host")
+        if not host or record.name in stale:
+            continue
+        name = host.get("hostname") or "equipo"
+        current = hosts.get(name)
+        services = (current.services if current else []) + [record.name]
+        newer = current is None or (
+            record.heartbeat_at is not None
+            and (current.sampled_at is None or record.heartbeat_at > current.sampled_at)
+        )
+        if newer:
+            hosts[name] = HostResourcesView(
+                hostname=name,
+                cpu_percent=host.get("cpu_percent", 0.0),
+                cpu_count=host.get("cpu_count", 1),
+                memory_total=host.get("memory_total", 0),
+                memory_used=host.get("memory_used", 0),
+                disk_path=host.get("disk_path", ""),
+                disk_total=host.get("disk_total", 0),
+                disk_used=host.get("disk_used", 0),
+                sampled_at=record.heartbeat_at,
+                services=services,
+            )
+        else:
+            current.services = services
+    return list(hosts.values())
+
+
+# El tamaño de la base recorre sus archivos: se calcula como mucho una vez por minuto.
+DATABASE_STATS_TTL_SECONDS = 60.0
+_database_cache: dict[str, Any] = {"at": None, "view": None}
+
+
+async def _database_view(services: RequestServices) -> DatabaseResourcesView | None:
+    now = time.monotonic()
+    cached_at = _database_cache["at"]
+    if cached_at is not None and now - cached_at < DATABASE_STATS_TTL_SECONDS:
+        return _database_cache["view"]
+    try:
+        row = (
+            await services.session.execute(
+                text(
+                    "SELECT pg_database_size(current_database()), "
+                    "(SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database()), "
+                    "current_setting('max_connections')::int"
+                )
+            )
+        ).one()
+        view = DatabaseResourcesView(
+            size_bytes=int(row[0]),
+            connections=int(row[1]),
+            max_connections=int(row[2]),
+            sampled_at=datetime.now(UTC),
+        )
+    except Exception:  # noqa: BLE001 - sin permisos o sin base: el panel lo omite
+        view = None
+    _database_cache.update(at=now, view=view)
+    return view
 
 
 def _audit_view(event: AuditEvent) -> AuditEventView:
@@ -282,6 +376,25 @@ async def list_service_status(
     return [_service_view(record, stale=services.services.is_stale(record)) for record in records]
 
 
+@router.get("/server-config/resources", response_model=ServerResourcesView)
+async def server_resources(
+    _: AuthContext = Depends(get_auth),
+    services: RequestServices = Depends(get_services),
+) -> ServerResourcesView:
+    """Estado y consumo de cada servicio, del equipo y de PostgreSQL.
+
+    Barato a propósito: lee las filas que los procesos ya escriben en su heartbeat y
+    reutiliza el tamaño de la base durante un minuto.
+    """
+    records = await services.services.list_services()
+    stale = {record.name for record in records if services.services.is_stale(record)}
+    return ServerResourcesView(
+        services=[_service_view(record, stale=record.name in stale) for record in records],
+        hosts=_hosts_view(records, stale),
+        database=await _database_view(services),
+    )
+
+
 @router.post("/server-config/restart", response_model=list[ServiceStatusView], status_code=202)
 async def restart_services(
     payload: ServiceRestartRequest,
@@ -297,13 +410,26 @@ async def restart_services(
     terminan a tiempo, cancela el reinicio y lo reporta en su estado.
     """
     names = list(SERVICE_NAMES) if payload.service == "all" else [payload.service]
+    # Un proceso sin supervisor sale y nadie lo vuelve a levantar: no se le pide reiniciar.
+    current = {record.name: record for record in await services.services.list_services()}
+    unsupervised = [name for name in names if _unsupervised(current.get(name))]
+    if payload.service != "all" and unsupervised:
+        raise ConflictError(
+            "Este servicio se inició sin supervisor: un reinicio lo detendría sin volver a "
+            "levantarlo. Reinícielo en el servidor."
+        )
+    names = [name for name in names if name not in unsupervised]
+    if not names:
+        raise ConflictError(
+            "Ningún servicio corre bajo el supervisor; reinícielos en el servidor."
+        )
     records = await services.services.request_restart(names, actor=auth.principal.name)
     await audit(
         services,
         auth,
         action="server-config.restart.requested",
         correlation=correlation_id(request),
-        details={"services": names},
+        details={"services": names, "skipped_unsupervised": unsupervised},
     )
     return [_service_view(record, stale=services.services.is_stale(record)) for record in records]
 

@@ -12,6 +12,7 @@ en Linux, con systemd (ver ``deploy/supervisor``).
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -23,6 +24,7 @@ from sentinel.audit_config.domain import (
     SERVICE_NAMES,
     SERVICE_WITSML,
 )
+from sentinel.bootstrap.metrics import SUPERVISED_ENV
 
 logger = logging.getLogger("sentinel.supervisor")
 
@@ -63,7 +65,9 @@ class Child:
 
 
 def _start(child: Child) -> None:
-    child.process = subprocess.Popen(COMMANDS[child.name])
+    # El hijo sabe que lo relanzan: el panel solo ofrece reiniciar procesos supervisados.
+    env = {**os.environ, SUPERVISED_ENV: "1"}
+    child.process = subprocess.Popen(COMMANDS[child.name], env=env)
     child.started_at = time.monotonic()
     child.restarts += 1
     logger.info("Servicio %s iniciado (pid %s)", child.name, child.process.pid)

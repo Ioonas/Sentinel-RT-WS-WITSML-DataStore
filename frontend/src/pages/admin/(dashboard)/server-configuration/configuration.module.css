@@ -1,0 +1,15 @@
+/* Marca de cambios sin guardar: un punto en la pestaña y un texto en el formulario. */
+.dirtyDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-accent);
+  vertical-align: middle;
+}
+
+.unsaved {
+  color: var(--color-info-text);
+  font-size: 0.875rem;
+}

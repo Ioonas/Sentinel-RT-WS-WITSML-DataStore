@@ -23,6 +23,7 @@ import signal
 from typing import Any
 
 from sentinel.bootstrap.container import Container
+from sentinel.bootstrap.metrics import ProcessSampler
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ class ServiceLifecycle:
         self._last_error: str | None = None
         self._state = STATE_RUNNING
         self._task: asyncio.Task[None] | None = None
+        self._sampler = ProcessSampler()
 
     async def start(self) -> None:
         async with self._container.request() as services:
@@ -144,6 +146,7 @@ class ServiceLifecycle:
             in_flight=self.in_flight,
             started_at=self._started_at,
             last_error=self._last_error,
+            metrics=self._sampler.snapshot(),
         )
 
 
