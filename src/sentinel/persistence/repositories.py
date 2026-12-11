@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from sentinel.audit_config.domain import (
     SERVICE_NAMES,
+    AuditActorSummary,
     AuditChannel,
     AuditEvent,
     AuditResult,
@@ -979,6 +980,29 @@ class SqlAlchemyAuditRepository:
             rows = rows[:limit]
             next_cursor = rows[-1].id
         return [self._to_event(row) for row in rows], next_cursor
+
+    async def actors(self, limit: int = 500) -> list[AuditActorSummary]:
+        stmt = (
+            select(
+                AuditEventRow.actor_name,
+                func.array_agg(func.distinct(AuditEventRow.channel)),
+                func.count(AuditEventRow.id),
+                func.max(AuditEventRow.occurred_at),
+            )
+            .group_by(AuditEventRow.actor_name)
+            .order_by(func.max(AuditEventRow.occurred_at).desc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            AuditActorSummary(
+                actor_name=name,
+                channels=tuple(sorted(channels or ())),
+                events=int(count),
+                last_event_at=last,
+            )
+            for name, channels, count, last in rows
+        ]
 
     @staticmethod
     def _to_event(row: AuditEventRow) -> AuditEvent:

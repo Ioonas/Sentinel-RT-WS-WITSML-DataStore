@@ -92,6 +92,16 @@ class AuditEvent:
     id: int | None = None
 
 
+@dataclass(frozen=True)
+class AuditActorSummary:
+    """Actor que aparece en la auditoría, para elegir de quién exportar."""
+
+    actor_name: str
+    channels: tuple[str, ...]
+    events: int
+    last_event_at: datetime
+
+
 @dataclass
 class MailJob:
     id: str

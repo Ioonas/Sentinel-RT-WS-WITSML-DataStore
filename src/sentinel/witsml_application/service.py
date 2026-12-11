@@ -20,6 +20,7 @@ from sentinel.audit_config.service import AuditService, ConfigService
 from sentinel.identity_access.domain import Principal, WitsmlAction
 from sentinel.shared.clock import Clock
 from sentinel.shared.ids import IdGenerator
+from sentinel.witsml_application.audit_details import wmls_details
 from sentinel.witsml_application.domain.codes import WmlsCode, base_message
 from sentinel.witsml_application.domain.errors import WitsmlError
 from sentinel.witsml_application.domain.models import (
@@ -149,6 +150,10 @@ class WitsmlStoreService:
                 correlation_id=correlation_id,
                 object_type=object_type,
                 started=started,
+                operation="GetFromStore",
+                request_xml=query_xml,
+                options_xml=options_xml,
+                error=exc,
             )
             raise
         await self._record_audit(
@@ -158,7 +163,10 @@ class WitsmlStoreService:
             correlation_id=correlation_id,
             object_type=object_type,
             started=started,
-            details={"code": result.code},
+            operation="GetFromStore",
+            request_xml=query_xml,
+            options_xml=options_xml,
+            outcome=result,
         )
         return result
 
@@ -252,7 +260,12 @@ class WitsmlStoreService:
             if partial
             else None
         )
-        return StoreResult(code=code, xml_out=serialize(container), supp_msg=supp)
+        return StoreResult(
+            code=code,
+            xml_out=serialize(container),
+            supp_msg=supp,
+            object_count=len(container),
+        )
 
     def _validate_selection_request(
         self, object_type: str, query_xml: str, options_xml: str | None
@@ -297,7 +310,9 @@ class WitsmlStoreService:
             )
             container.append(xd.apply_selection_capability(element))
         return StoreResult(
-            code=int(WmlsCode.SUCCESS), xml_out=serialize(container)
+            code=int(WmlsCode.SUCCESS),
+            xml_out=serialize(container),
+            object_count=len(container),
         )
 
     async def _render_object(
@@ -809,7 +824,11 @@ class WitsmlStoreService:
                 item.d_tim_last_change.isoformat() if item.d_tim_last_change else ""
             )
         )
-        return StoreResult(code=int(WmlsCode.SUCCESS), xml_out=build_change_log(views))
+        return StoreResult(
+            code=int(WmlsCode.SUCCESS),
+            xml_out=build_change_log(views),
+            object_count=len(views),
+        )
 
     async def _current_names(
         self,
@@ -864,6 +883,10 @@ class WitsmlStoreService:
                 correlation_id=correlation_id,
                 object_type=object_type,
                 started=started,
+                operation="AddToStore",
+                request_xml=xml_in,
+                options_xml=options_xml,
+                error=exc,
             )
             raise
         await self._record_audit(
@@ -873,7 +896,10 @@ class WitsmlStoreService:
             correlation_id=correlation_id,
             object_type=object_type,
             started=started,
-            details={"code": result.code},
+            operation="AddToStore",
+            request_xml=xml_in,
+            options_xml=options_xml,
+            outcome=result,
         )
         return result
 
@@ -1138,6 +1164,10 @@ class WitsmlStoreService:
                 correlation_id=correlation_id,
                 object_type=object_type,
                 started=started,
+                operation="UpdateInStore",
+                request_xml=xml_in,
+                options_xml=options_xml,
+                error=exc,
             )
             raise
         await self._record_audit(
@@ -1147,7 +1177,10 @@ class WitsmlStoreService:
             correlation_id=correlation_id,
             object_type=object_type,
             started=started,
-            details={"code": result.code},
+            operation="UpdateInStore",
+            request_xml=xml_in,
+            options_xml=options_xml,
+            outcome=result,
         )
         return result
 
@@ -1563,6 +1596,10 @@ class WitsmlStoreService:
                 correlation_id=correlation_id,
                 object_type=object_type,
                 started=started,
+                operation="DeleteFromStore",
+                request_xml=query_xml,
+                options_xml=options_xml,
+                error=exc,
             )
             raise
         await self._record_audit(
@@ -1572,6 +1609,10 @@ class WitsmlStoreService:
             correlation_id=correlation_id,
             object_type=object_type,
             started=started,
+            operation="DeleteFromStore",
+            request_xml=query_xml,
+            options_xml=options_xml,
+            outcome=result,
         )
         return result
 
@@ -2074,8 +2115,19 @@ class WitsmlStoreService:
         correlation_id: str,
         object_type: str | None,
         started: float,
-        details: dict[str, object] | None = None,
+        operation: str,
+        request_xml: str | None = None,
+        options_xml: str | None = None,
+        error: WitsmlError | None = None,
+        outcome: StoreResult | None = None,
     ) -> None:
+        object_uid, details = wmls_details(
+            operation,
+            request_xml=request_xml,
+            options_xml=options_xml,
+            error=error,
+            outcome=outcome,
+        )
         await self._audit.record(
             actor_id=principal.id,
             actor_name=principal.name,
@@ -2084,8 +2136,9 @@ class WitsmlStoreService:
             result=result,
             correlation_id=correlation_id,
             object_type=object_type,
+            object_uid=object_uid,
             duration_ms=int((time.perf_counter() - started) * 1000),
-            details=details or {},
+            details=details,
         )
 
     @staticmethod

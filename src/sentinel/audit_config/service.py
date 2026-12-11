@@ -14,6 +14,7 @@ from datetime import datetime
 from sentinel.audit_config.domain import (
     SERVICE_NAMES,
     UNLIMITED_DATA,
+    AuditActorSummary,
     AuditChannel,
     AuditEvent,
     AuditResult,
@@ -263,6 +264,29 @@ class AuditService:
 
     async def search(self, **kwargs) -> tuple[list[AuditEvent], int | None]:
         return await self._repo.search(**kwargs)
+
+    async def actors(self, limit: int = 500) -> list[AuditActorSummary]:
+        return await self._repo.actors(limit=limit)
+
+    async def collect(
+        self, *, max_events: int, page_size: int = 500, **filters
+    ) -> tuple[list[AuditEvent], bool]:
+        """Eventos que cumplen los filtros, en orden cronológico, hasta ``max_events``.
+
+        Devuelve también si quedaron eventos fuera por el límite.
+        """
+        collected: list[AuditEvent] = []
+        cursor: int | None = None
+        while True:
+            remaining = max_events - len(collected)
+            batch, cursor = await self._repo.search(
+                limit=min(page_size, remaining + 1), cursor=cursor, **filters
+            )
+            collected.extend(batch)
+            if len(collected) > max_events:
+                return list(reversed(collected[:max_events])), True
+            if cursor is None:
+                return list(reversed(collected)), False
 
 
 class SetupService:

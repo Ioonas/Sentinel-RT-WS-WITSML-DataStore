@@ -1,0 +1,219 @@
+.detail {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  /* Dentro de una tabla con scroll horizontal, el detalle se queda a la vista. */
+  position: sticky;
+  left: 0;
+  max-width: min(100%, calc(100vw - 96px));
+}
+
+.detail code {
+  word-break: break-all;
+}
+
+.summary {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--color-text);
+  max-width: 78ch;
+}
+
+.reason {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  font-size: 0.88rem;
+  max-width: 78ch;
+}
+
+.reason[data-result="denied"] {
+  border-left-color: var(--color-warn);
+  background: var(--color-warn-soft);
+}
+
+.reason[data-result="error"] {
+  border-left-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.reasonLabel {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.reasonMessage {
+  color: var(--color-text);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4) var(--space-6, 32px);
+}
+
+.sectionHeading {
+  margin: 0 0 var(--space-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px var(--space-3);
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.facts dt {
+  color: var(--color-text-faint);
+}
+
+.facts dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.facts code {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.uidList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.note {
+  margin: var(--space-2) 0 0;
+  font-size: 0.82rem;
+  color: var(--color-text-faint);
+  max-width: 60ch;
+}
+
+.detailActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  border: var(--border-width) solid var(--color-border);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  overflow-x: auto;
+}
+
+.objectCell {
+  display: grid;
+  gap: 2px;
+}
+
+.objectCell code {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--color-text);
+}
+
+.objectType {
+  color: var(--color-text-faint);
+  font-size: 0.78rem;
+}
+
+.rowProblem td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-warn);
+}
+
+.rowError td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-danger);
+}
+
+.dialogRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.formatChoice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.formatChoice legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 0.86rem;
+  color: var(--color-text-muted);
+}
+
+.formatOption {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 12px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.formatOption:hover {
+  background: var(--color-surface-hover);
+}
+
+.formatOption[data-selected="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.formatOption input {
+  margin-top: 3px;
+  accent-color: var(--color-accent);
+}
+
+.formatOption > span {
+  display: grid;
+  gap: 4px;
+}
+
+.formatExt {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--color-text-faint);
+}
+
+.formatText {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 560px) {
+  .dialogRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.actionCell {
+  word-break: normal;
+  overflow-wrap: normal;
+}

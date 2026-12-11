@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
+from sentinel.admin_api.audit_export import (
+    export_filename,
+    render_csv,
+    render_json,
+    resolve_timezone,
+)
 from sentinel.admin_api.deps import (
     AuthContext,
     audit,
@@ -21,6 +27,7 @@ from sentinel.admin_api.deps import (
 from sentinel.admin_api.schemas import (
     AccessView,
     AdminUserUpdate,
+    AuditActorView,
     AuditEventView,
     AuditPage,
     ContactUpdateRequest,
@@ -957,6 +964,99 @@ async def search_audit_events(
         end=end,
     )
     return AuditPage(items=[_audit_view(event) for event in events], next_cursor=next_cursor)
+
+
+AUDIT_EXPORT_MAX_EVENTS = 50_000
+
+
+@router.get("/audit-events/actors", response_model=list[AuditActorView])
+async def list_audit_actors(
+    _: AuthContext = Depends(require_permission(AdminPermission.AUDIT_READ)),
+    services: RequestServices = Depends(get_services),
+) -> list[AuditActorView]:
+    """Cuentas y personas que aparecen en la auditoría, la más reciente primero."""
+    actors = await services.audit.actors()
+    return [
+        AuditActorView(
+            actor_name=actor.actor_name,
+            channels=list(actor.channels),
+            events=actor.events,
+            last_event_at=actor.last_event_at,
+        )
+        for actor in actors
+    ]
+
+
+@router.get("/audit-events/export")
+async def export_audit_events(
+    request: Request,
+    auth: AuthContext = Depends(require_permission(AdminPermission.AUDIT_READ)),
+    services: RequestServices = Depends(get_services),
+    export_format: str = Query(alias="format", pattern="^(json|csv)$"),
+    actor: str | None = Query(default=None, max_length=255),
+    action: str | None = Query(default=None, max_length=160),
+    object_type: str | None = Query(default=None, max_length=32),
+    object_uid: str | None = Query(default=None, max_length=128),
+    result: str | None = Query(default=None, pattern="^(success|denied|error)$"),
+    correlation_id_value: str | None = Query(default=None, alias="correlation_id"),
+    start: datetime | None = None,
+    end: datetime | None = None,
+    tz: str | None = Query(default=None, max_length=64),
+    utc_offset: int | None = Query(default=None, ge=-840, le=840),
+) -> Response:
+    filters = {
+        "actor": actor or None,
+        "action": action or None,
+        "object_type": object_type or None,
+        "object_uid": object_uid or None,
+        "result": result or None,
+        "correlation_id": correlation_id_value or None,
+        "start": start,
+        "end": end,
+    }
+    events, truncated = await services.audit.collect(
+        max_events=AUDIT_EXPORT_MAX_EVENTS, **filters
+    )
+    now = datetime.now(UTC)
+    if export_format == "json":
+        body = render_json(
+            events,
+            filters={
+                key: value.isoformat() if isinstance(value, datetime) else value
+                for key, value in filters.items()
+            },
+            truncated=truncated,
+            max_events=AUDIT_EXPORT_MAX_EVENTS,
+            generated_at=now,
+            generated_by=auth.principal.name,
+        )
+        media_type = "application/json; charset=utf-8"
+    else:
+        body = render_csv(events, zone=resolve_timezone(tz, utc_offset))
+        media_type = "text/csv; charset=utf-8"
+    await audit(
+        services,
+        auth,
+        action="audit.exported",
+        correlation=correlation_id(request),
+        details={
+            "format": export_format,
+            "actor_filter": actor,
+            "events": len(events),
+            "truncated": truncated,
+        },
+    )
+    filename = export_filename(actor, export_format, now)
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "content-disposition": f'attachment; filename="{filename}"',
+            "x-audit-events": str(len(events)),
+            "x-audit-truncated": "true" if truncated else "false",
+            "cache-control": "no-store",
+        },
+    )
 
 
 def _mail_view(job: MailJob) -> MailOutboxView:

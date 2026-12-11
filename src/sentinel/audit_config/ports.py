@@ -5,7 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from sentinel.audit_config.domain import AuditEvent, MailJob, ServerConfig, ServiceRecord
+from sentinel.audit_config.domain import (
+    AuditActorSummary,
+    AuditEvent,
+    MailJob,
+    ServerConfig,
+    ServiceRecord,
+)
 
 
 class ServerConfigRepositoryPort(Protocol):
@@ -53,6 +59,8 @@ class AuditRepositoryPort(Protocol):
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> tuple[list[AuditEvent], int | None]: ...
+
+    async def actors(self, limit: int = 500) -> list[AuditActorSummary]: ...
 
 
 class MailOutboxPort(Protocol):

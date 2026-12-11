@@ -250,6 +250,13 @@ export type AuditEventView = {
 
 export type AuditPage = { items: AuditEventView[]; next_cursor: number | null };
 
+export type AuditActorView = {
+  actor_name: string;
+  channels: string[];
+  events: number;
+  last_event_at: string;
+};
+
 export type RoleView = { name: string; permissions: string[] };
 export type PermissionView = { name: string };
 export type AccessView = {

@@ -15,6 +15,10 @@ import { type AuditPage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import styles from "../dashboard.module.css";
+import { AuditEventDetail } from "./AuditEventDetail";
+import { AuditExportDialog, localInputToIso } from "./AuditExportDialog";
+import audit from "./audit.module.css";
+import { RESULT_LABELS, detailList, detailString, resultTone } from "./auditLabels";
 
 type Filters = {
   actor: string;
@@ -38,13 +42,6 @@ const EMPTY_FILTERS: Filters = {
   end: "",
 };
 
-function resultTone(result: string): "ok" | "warn" | "danger" | "neutral" {
-  if (result === "success") return "ok";
-  if (result === "denied") return "warn";
-  if (result === "error") return "danger";
-  return "neutral";
-}
-
 export default function AuditPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -53,21 +50,41 @@ export default function AuditPage() {
 
   const events = useApiQuery<AuditPage>(path);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
 
-  function buildPath(nextCursor: number | null): string {
+  function buildPath(nextCursor: number | null, current: Filters = filters): string {
     const params = new URLSearchParams({ limit: "50" });
     if (nextCursor) params.set("cursor", String(nextCursor));
-    for (const [key, value] of Object.entries(filters)) {
-      if (value.trim()) params.set(key, value.trim());
+    for (const [key, value] of Object.entries(current)) {
+      if (!value.trim()) continue;
+      if (key === "start" || key === "end") {
+        // datetime-local está en la hora del navegador; el servidor espera ISO con zona.
+        const iso = localInputToIso(value);
+        if (iso) params.set(key, iso);
+      } else {
+        params.set(key, value.trim());
+      }
     }
     return `/audit-events?${params.toString()}`;
   }
 
-  function search(event: FormEvent) {
-    event.preventDefault();
+  function runSearch(current: Filters) {
     setCursor(null);
     setHistory([]);
-    setPath(buildPath(null));
+    setExpandedId(null);
+    setPath(buildPath(null, current));
+  }
+
+  function search(event: FormEvent) {
+    event.preventDefault();
+    runSearch(filters);
+  }
+
+  function searchOnly(key: keyof Filters, value: string) {
+    // Atajo desde el detalle: reemplaza los filtros por uno solo y busca.
+    const next = { ...EMPTY_FILTERS, [key]: value };
+    setFilters(next);
+    runSearch(next);
   }
 
   function nextPage() {
@@ -95,10 +112,13 @@ export default function AuditPage() {
         title="Auditoría"
         description="Registro inmutable de operaciones WMLS y administrativas. Nunca incluye contraseñas ni secretos."
         actions={
-          <StatusBadge
-            status="neutral"
-            label={events.data ? `${events.data.items.length} eventos` : "sin consulta"}
-          />
+          <>
+            <StatusBadge
+              status="neutral"
+              label={events.data ? `${events.data.items.length} eventos` : "sin consulta"}
+            />
+            <Button onClick={() => setExporting(true)}>Exportar auditoría</Button>
+          </>
         }
       />
 
@@ -107,7 +127,7 @@ export default function AuditPage() {
       <Card>
         <form className={styles.form} onSubmit={search}>
           <div className={styles.formRow}>
-            <Field label="Actor" htmlFor="audit-actor">
+            <Field label="Cuenta" htmlFor="audit-actor">
               <Input id="audit-actor" value={filters.actor} onChange={(event) => update("actor", event.target.value)} />
             </Field>
             <Field label="Acción" htmlFor="audit-action">
@@ -132,12 +152,12 @@ export default function AuditPage() {
             <Field label="Resultado" htmlFor="audit-result">
               <Select id="audit-result" value={filters.result} onChange={(event) => update("result", event.target.value)}>
                 <option value="">Todos</option>
-                <option value="success">success</option>
-                <option value="denied">denied</option>
-                <option value="error">error</option>
+                <option value="success">Éxito</option>
+                <option value="denied">Denegado</option>
+                <option value="error">Error</option>
               </Select>
             </Field>
-            <Field label="Correlation ID" htmlFor="audit-correlation">
+            <Field label="ID de correlación" htmlFor="audit-correlation">
               <Input
                 id="audit-correlation"
                 value={filters.correlation_id}
@@ -191,12 +211,12 @@ export default function AuditPage() {
                 <thead>
                   <tr>
                     <th>Fecha</th>
-                    <th>Actor</th>
+                    <th>Cuenta</th>
                     <th>Canal</th>
                     <th>Acción</th>
                     <th>Objeto</th>
                     <th>Resultado</th>
-                    <th>Correlation</th>
+                    <th>Código</th>
                     <th>
                       <span className={styles.faint}>Detalle</span>
                     </th>
@@ -206,62 +226,80 @@ export default function AuditPage() {
                   {events.data && events.data.items.length > 0 ? (
                     events.data.items.map((event) => {
                       const expanded = expandedId === event.id;
-                      const entries = Object.entries(event.details ?? {});
+                      const uids = detailList(event, "uids");
+                      const uid = uids[0] ?? event.object_uid;
+                      const code = detailString(event, "wmls_code");
+                      const rowClass =
+                        event.result === "denied"
+                          ? audit.rowProblem
+                          : event.result === "error"
+                            ? audit.rowError
+                            : undefined;
                       return (
-                      <Fragment key={event.id}>
-                      <tr>
-                        <td className={styles.numeric}>{formatDateTime(event.occurred_at)}</td>
-                        <td className={styles.wrap}>{event.actor_name}</td>
-                        <td>{event.channel}</td>
-                        <td className={styles.wrap}>
-                          <code>{event.action}</code>
-                        </td>
-                        <td className={styles.faint}>
-                          {event.object_type ? `${event.object_type}: ${event.object_uid ?? "—"}` : "—"}
-                        </td>
-                        <td>
-                          <StatusBadge status={resultTone(event.result)} label={event.result} />
-                        </td>
-                        <td className={styles.wrap}>
-                          <code>{event.correlation_id}</code>
-                        </td>
-                        <td>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-expanded={expanded}
-                            aria-controls={`audit-details-${event.id}`}
-                            onClick={() => setExpandedId(expanded ? null : event.id)}
-                          >
-                            {expanded ? "Ocultar" : "Ver"}
-                          </Button>
-                        </td>
-                      </tr>
-                      {expanded ? (
-                        <tr id={`audit-details-${event.id}`}>
-                          <td colSpan={8}>
-                            {entries.length > 0 ? (
-                              <dl className={styles.detailsGrid}>
-                                {entries.map(([key, value]) => (
-                                  <Fragment key={key}>
-                                    <dt>{key}</dt>
-                                    <dd>
-                                      {typeof value === "object" && value !== null ? (
-                                        <pre className={styles.pre}>{JSON.stringify(value, null, 2)}</pre>
-                                      ) : (
-                                        String(value)
-                                      )}
-                                    </dd>
+                        <Fragment key={event.id}>
+                          <tr className={rowClass}>
+                            <td className={styles.numeric}>{formatDateTime(event.occurred_at)}</td>
+                            <td className={styles.wrap}>{event.actor_name}</td>
+                            <td>{event.channel === "wmls" ? "WITSML" : event.channel === "admin" ? "Panel" : event.channel}</td>
+                            <td className={audit.actionCell}>
+                              <code>
+                                {event.action.split(".").map((part, index) => (
+                                  // Permite cortar la acción solo en los puntos.
+                                  <Fragment key={index}>
+                                    {index > 0 ? (
+                                      <>
+                                        .<wbr />
+                                      </>
+                                    ) : null}
+                                    {part}
                                   </Fragment>
                                 ))}
-                              </dl>
-                            ) : (
-                              <span className={styles.faint}>Sin detalles registrados.</span>
-                            )}
-                          </td>
-                        </tr>
-                      ) : null}
-                      </Fragment>
+                              </code>
+                            </td>
+                            <td>
+                              {event.object_type ? (
+                                <span className={audit.objectCell}>
+                                  {uid ? <code>{uid}</code> : <span className={styles.faint}>sin uid</span>}
+                                  <span className={audit.objectType}>
+                                    {event.object_type}
+                                    {uids.length > 1 ? ` · +${uids.length - 1} más` : ""}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className={styles.faint}>—</span>
+                              )}
+                            </td>
+                            <td>
+                              <StatusBadge
+                                status={resultTone(event.result)}
+                                label={RESULT_LABELS[event.result] ?? event.result}
+                              />
+                            </td>
+                            <td className={styles.numeric}>{code ?? <span className={styles.faint}>—</span>}</td>
+                            <td>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-expanded={expanded}
+                                aria-controls={`audit-details-${event.id}`}
+                                onClick={() => setExpandedId(expanded ? null : event.id)}
+                              >
+                                {expanded ? "Ocultar" : "Ver"}
+                              </Button>
+                            </td>
+                          </tr>
+                          {expanded ? (
+                            <tr id={`audit-details-${event.id}`}>
+                              <td colSpan={8}>
+                                <AuditEventDetail
+                                  event={event}
+                                  onFilterActor={(actor) => searchOnly("actor", actor)}
+                                  onFilterCorrelation={(correlation) => searchOnly("correlation_id", correlation)}
+                                />
+                              </td>
+                            </tr>
+                          ) : null}
+                        </Fragment>
                       );
                     })
                   ) : (
@@ -293,6 +331,18 @@ export default function AuditPage() {
           </div>
         </Section>
       </Card>
+
+      {exporting ? (
+        <AuditExportDialog
+          defaults={{
+            actor: filters.actor,
+            start: filters.start,
+            end: filters.end,
+            result: filters.result,
+          }}
+          onClose={() => setExporting(false)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -354,6 +354,13 @@ class AuditPage(BaseModel):
     next_cursor: int | None
 
 
+class AuditActorView(BaseModel):
+    actor_name: str
+    channels: list[str]
+    events: int
+    last_event_at: datetime
+
+
 class MailOutboxView(BaseModel):
     # Sin cuerpo: las invitaciones y recuperaciones llevan tokens.
     id: str

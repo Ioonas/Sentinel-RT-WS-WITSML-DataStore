@@ -30,6 +30,8 @@ class StoreResult:
     xml_out: str | None = None
     supp_msg: str | None = None
     message: str | None = None
+    # Objetos devueltos por GetFromStore; solo se usa en auditoría.
+    object_count: int | None = None
 
 
 @dataclass(frozen=True)
