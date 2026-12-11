@@ -12,6 +12,32 @@ function capitalize(text: string): string {
 const OBJECT_TYPES = ["*", "well", "wellbore", "log", "mudLog", "trajectory"] as const;
 const ACTIONS = ["read", "write", "delete"] as const;
 
+/** Acciones que admite cada rol de cuenta de servicio. El servidor aplica la misma regla. */
+export function actionsForRole(role: string): readonly Grant["action"][] {
+  return role === "reader" ? ["read"] : ACTIONS;
+}
+
+/**
+ * Ajusta los permisos al rol: con solo lectura, cada permiso pasa a "leer" y se quitan
+ * los repetidos. Devuelve los permisos ajustados y cuántos cambiaron.
+ */
+export function fitGrantsToRole(role: string, grants: Grant[]): { grants: Grant[]; changed: number } {
+  const allowed = actionsForRole(role);
+  let changed = 0;
+  const seen = new Set<string>();
+  const result: Grant[] = [];
+  for (const grant of grants) {
+    const action = allowed.includes(grant.action) ? grant.action : "read";
+    if (action !== grant.action) changed += 1;
+    const key = `${grant.object_type}|${action}|${grant.uid_well ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ ...grant, action });
+  }
+  if (result.length === 0) result.push({ object_type: "*", action: "read", uid_well: null });
+  return { grants: result, changed };
+}
+
 export function Stat({
   label,
   value,
@@ -129,10 +155,16 @@ export function Tags({ values }: { values: string[] }) {
 export function GrantEditor({
   grants,
   onChange,
+  role,
 }: {
   grants: Grant[];
   onChange: (grants: Grant[]) => void;
+  /** Rol de la cuenta; limita las acciones que se pueden elegir. */
+  role?: string;
 }) {
+  const allowed = role ? actionsForRole(role) : ACTIONS;
+  const readOnly = allowed.length === 1;
+
   function update(index: number, patch: Partial<Grant>) {
     onChange(grants.map((grant, position) => (position === index ? { ...grant, ...patch } : grant)));
   }
@@ -155,11 +187,13 @@ export function GrantEditor({
           <Select
             aria-label={`Acción del permiso ${index + 1}`}
             value={grant.action}
+            disabled={readOnly}
+            title={readOnly ? "Una cuenta de solo lectura solo puede leer." : undefined}
             onChange={(event) =>
               update(index, { action: event.target.value as Grant["action"] })
             }
           >
-            {ACTIONS.map((action) => (
+            {allowed.map((action) => (
               <option key={action} value={action}>
                 {capitalize(actionLabel(action))}
               </option>
@@ -194,6 +228,12 @@ export function GrantEditor({
           Añadir permiso
         </Button>
       </div>
+      {readOnly ? (
+        <p className={styles.faint}>
+          Con el rol Solo lectura, todos los permisos son de lectura. Para escribir o borrar, cambie el rol a Lectura y
+          escritura.
+        </p>
+      ) : null}
     </div>
   );
 }

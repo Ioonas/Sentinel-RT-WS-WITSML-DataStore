@@ -161,6 +161,10 @@ class IdentityService:
         if await self._repo.get_service_account_by_name(name) is not None:
             raise ConflictError("Ya existe una cuenta de servicio con ese nombre.")
         self._validate_grants(role, grants)
+        if role == ServiceRole.READER and can_cascade_delete:
+            raise ValidationError(
+                "Una cuenta reader no puede borrar, así que no admite borrado en cascada."
+            )
         if replaces is not None and replaces.replaced_by_id is not None:
             raise ConflictError("La cuenta indicada ya fue reemplazada.")
         if replaces is not None and replaces.is_archived:

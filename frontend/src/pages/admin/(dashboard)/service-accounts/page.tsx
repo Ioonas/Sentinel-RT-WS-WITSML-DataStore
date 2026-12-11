@@ -11,7 +11,7 @@ import {
   StatusBadge,
   PasswordInput,
 } from "@/components/ui";
-import { GrantEditor, QueryEmptyRow } from "@/components/dashboard";
+import { fitGrantsToRole, GrantEditor, QueryEmptyRow } from "@/components/dashboard";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ModalDialog } from "@/components/Dialog";
@@ -71,6 +71,13 @@ type CreatedAccount = {
   credential: CredentialView;
 };
 
+function conversionNotice(changed: number): string | null {
+  if (changed === 0) return null;
+  return changed === 1
+    ? "Se cambió 1 permiso a lectura porque el rol es Solo lectura."
+    : `Se cambiaron ${changed} permisos a lectura porque el rol es Solo lectura.`;
+}
+
 export default function ServiceAccountsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const { data, error, loading, reload } = useApiQuery<ServiceAccountView[]>(
@@ -81,6 +88,7 @@ export default function ServiceAccountsPage() {
   const [grants, setGrants] = useState<Grant[]>([{ object_type: "*", action: "read", uid_well: null }]);
   const [allWells, setAllWells] = useState(false);
   const [cascade, setCascade] = useState(false);
+  const [roleNotice, setRoleNotice] = useState<string | null>(null);
   const [replacesId, setReplacesId] = useState("");
   const [credential, setCredential] = useState("");
   const [credentialConfirm, setCredentialConfirm] = useState("");
@@ -113,6 +121,7 @@ export default function ServiceAccountsPage() {
   const [editAllWells, setEditAllWells] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editRoleNotice, setEditRoleNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   async function create(event: FormEvent) {
@@ -135,7 +144,7 @@ export default function ServiceAccountsPage() {
             grants,
             // null = todos los pozos; lista vacía = solo los pozos que la cuenta cree.
             well_scope: allWells ? null : [],
-            can_cascade_delete: cascade,
+            can_cascade_delete: role === "reader" ? false : cascade,
             replaces_account_id: replacesId || null,
             replacement_grace_days: replacesId ? Number(graceDays) : undefined,
             credential: credential || undefined,
@@ -147,6 +156,7 @@ export default function ServiceAccountsPage() {
       setName("");
       setAllWells(false);
       setCascade(false);
+      setRoleNotice(null);
       setReplacesId("");
       setGraceDays("7");
       setCredential("");
@@ -257,12 +267,28 @@ export default function ServiceAccountsPage() {
     }
   }
 
+  function changeRole(next: string) {
+    setRole(next);
+    const fitted = fitGrantsToRole(next, grants);
+    setGrants(fitted.grants);
+    if (next === "reader") setCascade(false);
+    setRoleNotice(conversionNotice(fitted.changed));
+  }
+
+  function changeEditRole(next: string) {
+    setEditRole(next);
+    const fitted = fitGrantsToRole(next, editGrants);
+    setEditGrants(fitted.grants);
+    setEditRoleNotice(conversionNotice(fitted.changed));
+  }
+
   function openEdit(account: ServiceAccountView) {
     setEditing(account);
     setEditRole(account.role);
     setEditGrants(account.grants);
     setEditAllWells(account.well_scope === null);
     setEditError(null);
+    setEditRoleNotice(null);
   }
 
   function closeEdit() {
@@ -612,7 +638,7 @@ export default function ServiceAccountsPage() {
                 id="edit-role"
                 data-initial-focus=""
                 value={editRole}
-                onChange={(event) => setEditRole(event.target.value)}
+                onChange={(event) => changeEditRole(event.target.value)}
               >
                 {SERVICE_ROLES.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -623,7 +649,12 @@ export default function ServiceAccountsPage() {
             </Field>
             <div>
               <span className={styles.groupLabel}>Permisos</span>
-              <GrantEditor grants={editGrants} onChange={setEditGrants} />
+              {editRoleNotice ? (
+                <div className={views.grantNotice}>
+                  <Alert tone="info">{editRoleNotice}</Alert>
+                </div>
+              ) : null}
+              <GrantEditor grants={editGrants} onChange={setEditGrants} role={editRole} />
             </div>
             <div>
               <label className={styles.groupLabel}>
@@ -875,14 +906,22 @@ export default function ServiceAccountsPage() {
               htmlFor="account-role"
               hint="Solo lectura consulta el Store; lectura y escritura también puede modificarlo."
             >
-              <Select id="account-role" value={role} onChange={(event) => setRole(event.target.value)}>
-                <option value="reader">Solo lectura</option>
-                <option value="writer">Lectura y escritura</option>
+              <Select id="account-role" value={role} onChange={(event) => changeRole(event.target.value)}>
+                {SERVICE_ROLES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
               </Select>
             </Field>
             <div>
               <span className={styles.groupLabel}>Permisos</span>
-              <GrantEditor grants={grants} onChange={setGrants} />
+              {roleNotice ? (
+                <div className={views.grantNotice}>
+                  <Alert tone="info">{roleNotice}</Alert>
+                </div>
+              ) : null}
+              <GrantEditor grants={grants} onChange={setGrants} role={role} />
             </div>
             <div>
               <label className={styles.groupLabel}>
@@ -899,12 +938,18 @@ export default function ServiceAccountsPage() {
               <summary>Opciones avanzadas</summary>
               <div className={styles.form}>
                 <label className={styles.groupLabel}>
-                  <input type="checkbox" checked={cascade} onChange={(event) => setCascade(event.target.checked)} />{" "}
+                  <input
+                    type="checkbox"
+                    checked={cascade && role !== "reader"}
+                    disabled={role === "reader"}
+                    onChange={(event) => setCascade(event.target.checked)}
+                  />{" "}
                   Permitir borrado en cascada
                 </label>
                 <p className={styles.faint}>
-                  Solo aplica a esta cuenta y no se puede cambiar después. Sin esta opción, borrar un pozo con hijos
-                  devuelve error.
+                  {role === "reader"
+                    ? "No disponible con el rol Solo lectura: la cuenta no puede borrar."
+                    : "Solo aplica a esta cuenta y no se puede cambiar después. Sin esta opción, borrar un pozo con hijos devuelve error."}
                 </p>
                 <Field
                   label="Credencial (opcional)"
