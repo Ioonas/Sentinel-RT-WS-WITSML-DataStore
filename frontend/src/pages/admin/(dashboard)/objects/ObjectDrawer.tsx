@@ -10,6 +10,7 @@ import {
   objectApiPath,
   sortFacts,
   typeLabel,
+  sameObject,
   type ObjectTarget,
 } from "./objectLabels";
 import css from "./objects.module.css";
@@ -62,7 +63,7 @@ export function ObjectDrawer({
   }, [target.object_type, target.uid, target.uid_well, target.uid_wellbore, target.owner_id]);
 
   // Al cargar otro objeto, el foco va al título para que el lector de pantalla lo anuncie.
-  const loadedUid = overview.data?.object.uid;
+  const loadedUid = overview.data && sameObject(overview.data.object, target) ? overview.data.object.uid : undefined;
   useEffect(() => {
     if (loadedUid) headingRef.current?.focus();
   }, [loadedUid]);
@@ -77,7 +78,9 @@ export function ObjectDrawer({
     }
   }
 
-  const data = overview.data;
+  // Al cambiar de objeto, la consulta anterior puede seguir en memoria (sobre todo si la
+  // nueva falla): solo se muestran datos que correspondan al objeto pedido.
+  const data = overview.data && sameObject(overview.data.object, target) ? overview.data : null;
   const item = data?.object;
 
   return (
@@ -90,7 +93,13 @@ export function ObjectDrawer({
       </div>
 
       {overview.error ? (
-        <Alert>{overview.error.status === 404 ? "Este objeto ya no existe o no es visible para usted." : overview.error.message}</Alert>
+        <Alert>
+          {overview.error.status === 404
+            ? "Este objeto ya no existe o no es visible para usted."
+            : overview.error.status === 409
+              ? "Varias cuentas de servicio tienen un objeto con este uid. Ábralo desde la lista o filtre por cuenta dueña."
+              : overview.error.message}
+        </Alert>
       ) : null}
       {!data && overview.loading ? <Spinner /> : null}
 

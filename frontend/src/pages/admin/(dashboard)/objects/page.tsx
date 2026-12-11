@@ -11,7 +11,7 @@ import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
 import { AssignOwnerDialog, DeleteObjectDialog } from "./ObjectDialogs";
 import { ObjectDrawer } from "./ObjectDrawer";
-import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, typeLabel, type ObjectTarget } from "./objectLabels";
+import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, sameObject, typeLabel, type ObjectTarget } from "./objectLabels";
 import css from "./objects.module.css";
 
 type Target = ObjectTarget;
@@ -112,6 +112,15 @@ export default function ObjectsPage() {
     return `/objects?${search.toString()}`;
   }, [type, q, owner, growing, well, wellbore, limit]);
   const results = useApiQuery<ObjectView[]>(queryPath);
+
+  // Un enlace guardado antes de que la clave incluyera la cuenta dueña no dice de qué
+  // cuenta es el objeto. Si la lista visible tiene una sola coincidencia, se completa.
+  useEffect(() => {
+    if (!selected || selected.owner_id !== undefined || !results.data) return;
+    const matches = results.data.filter((item) => sameObject(item, selected));
+    if (matches.length === 1) update({ obj: objectKey(matches[0]) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results.data, params.get("obj")]);
 
   const rows = useMemo(() => {
     const items = [...(results.data ?? [])];

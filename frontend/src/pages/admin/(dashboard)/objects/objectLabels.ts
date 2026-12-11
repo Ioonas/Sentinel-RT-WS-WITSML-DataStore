@@ -177,6 +177,24 @@ export function parseObjectKey(key: string | null): ObjectTarget | null {
   };
 }
 
+function sameUid(a: string | null | undefined, b: string | null | undefined): boolean {
+  return (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
+}
+
+/**
+ * ¿`item` es el objeto que indica `target`? Los uid se comparan sin distinguir
+ * mayúsculas, como en el servidor. Si `target` no dice la cuenta dueña, no se compara.
+ */
+export function sameObject(item: ObjectTarget, target: ObjectTarget): boolean {
+  return (
+    item.object_type === target.object_type &&
+    sameUid(item.uid, target.uid) &&
+    sameUid(item.uid_well, target.uid_well) &&
+    sameUid(item.uid_wellbore, target.uid_wellbore) &&
+    (target.owner_id === undefined || (item.owner_id ?? null) === target.owner_id)
+  );
+}
+
 export function objectApiPath(item: ObjectTarget, suffix = ""): string {
   const params = new URLSearchParams();
   if (item.uid_well) params.set("uid_well", item.uid_well);
