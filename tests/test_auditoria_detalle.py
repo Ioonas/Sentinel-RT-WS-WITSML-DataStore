@@ -185,3 +185,17 @@ async def test_csv_neutralizes_formulas_in_uids(admin_client: AsyncClient, csrf:
 async def test_export_requires_audit_permission(client: AsyncClient) -> None:
     response = await client.get("/admin-api/v1/audit-events/export", params={"format": "json"})
     assert response.status_code == 401
+
+
+async def test_after_id_returns_only_newer_events(admin_client: AsyncClient, csrf: str) -> None:
+    secret = await create_writer(admin_client, csrf)
+    await soap(admin_client, "WMLS_GetFromStore", secret, {"WMLtypeIn": "well", "QueryIn": WELL})
+    newest = (await _events(admin_client))[0]["id"]
+
+    unchanged = await _events(admin_client, after_id=str(newest))
+    assert unchanged == []
+
+    await soap(admin_client, "WMLS_GetFromStore", secret, {"WMLtypeIn": "well", "QueryIn": WELL})
+    fresh = await _events(admin_client, after_id=str(newest), action="wmls.GetFromStore.well")
+    assert len(fresh) == 1
+    assert fresh[0]["id"] > newest

@@ -50,6 +50,7 @@ class AuditRepositoryPort(Protocol):
         *,
         limit: int = 50,
         cursor: int | None = None,
+        after_id: int | None = None,
         actor: str | None = None,
         action: str | None = None,
         object_type: str | None = None,

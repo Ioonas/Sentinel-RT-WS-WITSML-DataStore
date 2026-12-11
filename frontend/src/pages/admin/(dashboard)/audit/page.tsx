@@ -1,4 +1,4 @@
-import { Fragment, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import {
   Alert,
   Button,
@@ -19,6 +19,17 @@ import { AuditEventDetail } from "./AuditEventDetail";
 import { AuditExportDialog, localInputToIso } from "./AuditExportDialog";
 import audit from "./audit.module.css";
 import { RESULT_LABELS, detailList, detailString, resultTone } from "./auditLabels";
+import { useAuditLiveUpdates } from "./useAuditLiveUpdates";
+
+const AUTO_REFRESH_KEY = "sentinel.audit.autoRefresh";
+
+function readAutoRefresh(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_REFRESH_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 type Filters = {
   actor: string;
@@ -51,6 +62,25 @@ export default function AuditPage() {
   const events = useApiQuery<AuditPage>(path);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AUTO_REFRESH_KEY, autoRefresh ? "on" : "off");
+    } catch {
+      // Sin almacenamiento local la preferencia dura solo mientras la página esté abierta.
+    }
+  }, [autoRefresh]);
+
+  const live = useAuditLiveUpdates({
+    path,
+    page: events.data,
+    onFirstPage: cursor === null,
+    enabled: autoRefresh,
+    onGap: events.reload,
+  });
+  const freshIds = new Set(live.fresh.map((event) => event.id));
+  const rows = events.data ? [...live.fresh, ...events.data.items] : [];
 
   function buildPath(nextCursor: number | null, current: Filters = filters): string {
     const params = new URLSearchParams({ limit: "50" });
@@ -73,6 +103,8 @@ export default function AuditPage() {
     setHistory([]);
     setExpandedId(null);
     setPath(buildPath(null, current));
+    // Con los mismos filtros la ruta no cambia y el hook no volvería a consultar.
+    events.reload();
   }
 
   function search(event: FormEvent) {
@@ -102,6 +134,17 @@ export default function AuditPage() {
     setPath(buildPath(previous));
   }
 
+  function liveStatus(): string {
+    if (!events.data) return "";
+    if (!autoRefresh) return "Actualización automática desactivada.";
+    if (cursor !== null) return "La actualización automática solo corre en la primera página.";
+    if (live.failing) return "No se pudo consultar; se reintentará en un minuto.";
+    const nuevos = live.fresh.length > 0 ? ` · ${live.fresh.length} nuevos` : "";
+    return live.lastCheck
+      ? `Revisado a las ${live.lastCheck.toLocaleTimeString("es-MX")}${nuevos}`
+      : "";
+  }
+
   function update(key: keyof Filters, value: string) {
     setFilters((current) => ({ ...current, [key]: value }));
   }
@@ -115,7 +158,7 @@ export default function AuditPage() {
           <>
             <StatusBadge
               status="neutral"
-              label={events.data ? `${events.data.items.length} eventos` : "sin consulta"}
+              label={events.data ? `${rows.length} eventos` : "sin consulta"}
             />
             <Button onClick={() => setExporting(true)}>Exportar auditoría</Button>
           </>
@@ -197,6 +240,17 @@ export default function AuditPage() {
             >
               Limpiar
             </Button>
+            <label className={audit.autoRefresh}>
+              <input
+                type="checkbox"
+                checked={autoRefresh}
+                onChange={(event) => setAutoRefresh(event.target.checked)}
+              />
+              Actualizar automáticamente
+            </label>
+            <span className={styles.faint} aria-live="polite">
+              {liveStatus()}
+            </span>
           </div>
         </form>
       </Card>
@@ -223,18 +277,23 @@ export default function AuditPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {events.data && events.data.items.length > 0 ? (
-                    events.data.items.map((event) => {
+                  {rows.length > 0 ? (
+                    rows.map((event) => {
                       const expanded = expandedId === event.id;
                       const uids = detailList(event, "uids");
                       const uid = uids[0] ?? event.object_uid;
                       const code = detailString(event, "wmls_code");
                       const rowClass =
-                        event.result === "denied"
-                          ? audit.rowProblem
-                          : event.result === "error"
-                            ? audit.rowError
-                            : undefined;
+                        [
+                          event.result === "denied"
+                            ? audit.rowProblem
+                            : event.result === "error"
+                              ? audit.rowError
+                              : undefined,
+                          freshIds.has(event.id) ? audit.rowFresh : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined;
                       return (
                         <Fragment key={event.id}>
                           <tr className={rowClass}>

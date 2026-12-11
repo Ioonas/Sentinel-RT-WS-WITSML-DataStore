@@ -217,3 +217,36 @@
   word-break: normal;
   overflow-wrap: normal;
 }
+
+.autoRefresh {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-3);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+/* Eventos que llegaron por el refresco automático. */
+.rowFresh > td {
+  animation: freshRow 4s ease-out;
+}
+
+.rowFresh > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+@keyframes freshRow {
+  from {
+    background: var(--color-accent-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rowFresh > td {
+    animation: none;
+  }
+}

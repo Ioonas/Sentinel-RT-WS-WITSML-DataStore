@@ -945,6 +945,7 @@ class SqlAlchemyAuditRepository:
         *,
         limit: int = 50,
         cursor: int | None = None,
+        after_id: int | None = None,
         actor: str | None = None,
         action: str | None = None,
         object_type: str | None = None,
@@ -957,6 +958,10 @@ class SqlAlchemyAuditRepository:
         stmt = select(AuditEventRow)
         if cursor is not None:
             stmt = stmt.where(AuditEventRow.id < cursor)
+        if after_id is not None:
+            # Refresco incremental: solo lo posterior al último evento visto.
+            # Recorre la llave primaria desde after_id, así que casi siempre es barato.
+            stmt = stmt.where(AuditEventRow.id > after_id)
         if actor:
             stmt = stmt.where(AuditEventRow.actor_name == actor)
         if action:

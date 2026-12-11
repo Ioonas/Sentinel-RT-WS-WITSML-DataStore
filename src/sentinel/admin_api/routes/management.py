@@ -942,6 +942,7 @@ async def search_audit_events(
     services: RequestServices = Depends(get_services),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: int | None = Query(default=None, ge=1),
+    after_id: int | None = Query(default=None, ge=0),
     actor: str | None = None,
     action: str | None = None,
     object_type: str | None = None,
@@ -954,6 +955,7 @@ async def search_audit_events(
     events, next_cursor = await services.audit.search(
         limit=limit,
         cursor=cursor,
+        after_id=after_id,
         actor=actor,
         action=action,
         object_type=object_type,
