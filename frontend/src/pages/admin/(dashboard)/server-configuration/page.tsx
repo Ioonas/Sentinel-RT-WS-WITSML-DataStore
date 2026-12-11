@@ -37,7 +37,11 @@ function errorText(caught: unknown, fallback: string) {
   return caught instanceof ApiError ? caught.message : fallback;
 }
 
-/** Pie de un formulario: guardar solo con cambios, y descartar para volver a lo guardado. */
+/**
+ * Pie de un formulario. El botón de guardar siempre está activo: un botón
+ * apagado se confunde con falta de permisos. Sin cambios, avisa que no hay
+ * nada que guardar; con cambios, ofrece descartarlos.
+ */
 function FormFooter({
   dirty,
   busy,
@@ -49,9 +53,19 @@ function FormFooter({
   label: string;
   onDiscard: () => void;
 }) {
+  const [nothingToSave, setNothingToSave] = useState(false);
+  useEffect(() => {
+    if (dirty) setNothingToSave(false);
+  }, [dirty]);
+
   return (
     <div className={views.formFooter}>
-      <Button type="submit" variant="primary" disabled={busy || !dirty}>
+      <Button
+        type={dirty ? "submit" : "button"}
+        variant="primary"
+        disabled={busy}
+        onClick={dirty ? undefined : () => setNothingToSave(true)}
+      >
         {busy ? "Guardando…" : label}
       </Button>
       {dirty && !busy ? (
@@ -61,6 +75,11 @@ function FormFooter({
           </Button>
           <span className={local.unsaved}>Cambios sin guardar</span>
         </>
+      ) : null}
+      {!dirty && nothingToSave ? (
+        <span className={local.hint} role="status">
+          No hay cambios que guardar. Edita un campo y vuelve a guardar.
+        </span>
       ) : null}
     </div>
   );
