@@ -5,12 +5,13 @@ import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import type { AuditActorView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
-import { CHANNEL_LABELS } from "./auditLabels";
+import { CHANNEL_LABELS, IDENTITY_KINDS, actorMatchesKind } from "./auditLabels";
 import styles from "./audit.module.css";
 
 type ExportFormat = "csv" | "json";
 
 export type ExportDefaults = {
+  identity_kind: string;
   actor: string;
   start: string;
   end: string;
@@ -50,6 +51,7 @@ export function AuditExportDialog({
   onClose: () => void;
 }) {
   const actors = useApiQuery<AuditActorView[]>("/audit-events/actors");
+  const [kind, setKind] = useState(defaults.identity_kind);
   const [actor, setActor] = useState(defaults.actor);
   const [start, setStart] = useState(defaults.start);
   const [end, setEnd] = useState(defaults.end);
@@ -60,6 +62,13 @@ export function AuditExportDialog({
   const [done, setDone] = useState<{ text: string; truncated: boolean } | null>(null);
 
   const knownActor = actors.data?.some((item) => item.actor_name === actor) ?? false;
+  const actorOptions = (actors.data ?? []).filter((item) => actorMatchesKind(item.channels, kind));
+
+  function changeKind(next: string) {
+    setKind(next);
+    const current = actors.data?.find((item) => item.actor_name === actor);
+    if (current && !actorMatchesKind(current.channels, next)) setActor("");
+  }
 
   async function download(event: FormEvent) {
     event.preventDefault();
@@ -67,6 +76,7 @@ export function AuditExportDialog({
     setError(null);
     setDone(null);
     const params = new URLSearchParams({ format });
+    if (kind) params.set("identity_kind", kind);
     if (actor.trim()) params.set("actor", actor.trim());
     const startIso = localInputToIso(start);
     const endIso = localInputToIso(end);
@@ -127,19 +137,43 @@ export function AuditExportDialog({
         Exportar auditoría
       </h2>
       <p id="audit-export-description" className={dialogStyles.text}>
-        Descarga los eventos de una cuenta en un archivo. Nunca incluye XML, contraseñas ni secretos.
+        Descarga los eventos en un archivo. Nunca incluye XML, contraseñas ni secretos.
       </p>
       <form className={dialogStyles.form} onSubmit={download}>
-        <Field label="Cuenta" htmlFor="export-actor">
-          <Select
-            id="export-actor"
-            data-initial-focus
-            value={actor}
-            onChange={(event) => setActor(event.target.value)}
-          >
-            <option value="">Todas las cuentas</option>
+        <div className={styles.dialogRow}>
+          <Field label="Tipo de identidad" htmlFor="export-identity">
+            <Select
+              id="export-identity"
+              data-initial-focus
+              value={kind}
+              onChange={(event) => changeKind(event.target.value)}
+            >
+              <option value="">Todas</option>
+              {IDENTITY_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Resultado" htmlFor="export-result">
+            <Select id="export-result" value={result} onChange={(event) => setResult(event.target.value)}>
+              <option value="">Todos</option>
+              <option value="success">Solo éxitos</option>
+              <option value="denied">Solo denegados</option>
+              <option value="error">Solo errores</option>
+            </Select>
+          </Field>
+        </div>
+        <Field
+          label="Cuenta o persona"
+          htmlFor="export-actor"
+          hint={kind ? `Solo se listan ${IDENTITY_KINDS.find((item) => item.value === kind)?.label.toLowerCase()}.` : undefined}
+        >
+          <Select id="export-actor" value={actor} onChange={(event) => setActor(event.target.value)}>
+            <option value="">Todas</option>
             {!knownActor && actor ? <option value={actor}>{actor}</option> : null}
-            {(actors.data ?? []).map((item) => (
+            {actorOptions.map((item) => (
               <option key={item.actor_name} value={item.actor_name}>
                 {item.actor_name} · {item.channels.map((channel) => CHANNEL_LABELS[channel] ?? channel).join(" y ")} ·{" "}
                 {item.events} eventos · último {formatDateTime(item.last_event_at)}
@@ -157,15 +191,6 @@ export function AuditExportDialog({
             <Input id="export-end" type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} />
           </Field>
         </div>
-
-        <Field label="Resultado" htmlFor="export-result">
-          <Select id="export-result" value={result} onChange={(event) => setResult(event.target.value)}>
-            <option value="">Todos</option>
-            <option value="success">Solo éxitos</option>
-            <option value="denied">Solo denegados</option>
-            <option value="error">Solo errores</option>
-          </Select>
-        </Field>
 
         <fieldset className={styles.formatChoice}>
           <legend>Formato</legend>

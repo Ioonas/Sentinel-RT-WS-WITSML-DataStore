@@ -176,3 +176,25 @@ export function actionDisplay(action: string): string {
   }
   return ADMIN_FILTER_LABELS[action] ?? action;
 }
+
+/* ---------- Tipo de identidad ---------- */
+
+export const IDENTITY_KINDS = [
+  { value: "human", label: "Personas", text: "Quienes usan el panel." },
+  { value: "service", label: "Cuentas de servicio", text: "Programas que usan la API WITSML." },
+  { value: "system", label: "Sistema", text: "Procesos internos, como la retención o el correo." },
+] as const;
+
+/** Canales en los que actúa cada tipo de identidad; el servidor usa la misma regla. */
+const KIND_CHANNELS: Record<string, string[]> = {
+  human: ["admin"],
+  service: ["wmls"],
+  system: ["system", "mail"],
+};
+
+/** ¿El actor aparece en algún canal de ese tipo de identidad? Sin tipo, siempre. */
+export function actorMatchesKind(channels: string[], kind: string): boolean {
+  if (!kind) return true;
+  const wanted = KIND_CHANNELS[kind] ?? [];
+  return channels.some((channel) => wanted.includes(channel));
+}

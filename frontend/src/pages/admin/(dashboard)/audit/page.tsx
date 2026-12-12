@@ -20,8 +20,10 @@ import { AuditEventDetail } from "./AuditEventDetail";
 import { AuditExportDialog, localInputToIso } from "./AuditExportDialog";
 import audit from "./audit.module.css";
 import {
+  IDENTITY_KINDS,
   RESULT_LABELS,
   actionDisplay,
+  actorMatchesKind,
   actionOptions,
   detailList,
   detailString,
@@ -40,6 +42,7 @@ function readAutoRefresh(): boolean {
 }
 
 type Filters = {
+  identity_kind: string;
   actor: string;
   action: string;
   object_type: string;
@@ -51,6 +54,7 @@ type Filters = {
 };
 
 const EMPTY_FILTERS: Filters = {
+  identity_kind: "",
   actor: "",
   action: "",
   object_type: "",
@@ -198,7 +202,10 @@ export default function AuditPage() {
   }
 
   const activeCount = (Object.keys(filters) as (keyof Filters)[]).filter((key) => filters[key].trim()).length;
-  const actorNames = (actors.data ?? []).map((item) => item.actor_name);
+  // Con un tipo de identidad elegido, la lista de cuentas solo ofrece las de ese tipo.
+  const actorNames = (actors.data ?? [])
+    .filter((item) => actorMatchesKind(item.channels, filters.identity_kind))
+    .map((item) => item.actor_name);
   const knownAction =
     !filters.action ||
     options.wmls.some((item) => item.value === filters.action) ||
@@ -220,6 +227,28 @@ export default function AuditPage() {
 
       <form className={audit.filters} onSubmit={search} aria-label="Filtros de auditoría">
         <div className={audit.filterRow}>
+          <Field label="Tipo de identidad" htmlFor="audit-identity">
+            <Select
+              id="audit-identity"
+              value={filters.identity_kind}
+              onChange={(event) => {
+                const kind = event.target.value;
+                const actor = (actors.data ?? []).find((item) => item.actor_name === filters.actor);
+                // Si la cuenta elegida no es de ese tipo, se suelta para no dejar una búsqueda vacía.
+                const keepActor = !actor || actorMatchesKind(actor.channels, kind);
+                const next = { ...filters, identity_kind: kind, actor: keepActor ? filters.actor : "" };
+                setFilters(next);
+                runSearch(next);
+              }}
+            >
+              <option value="">Todas</option>
+              {IDENTITY_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label="Cuenta o persona" htmlFor="audit-actor">
             <Select id="audit-actor" value={filters.actor} onChange={(event) => choose("actor", event.target.value)}>
               <option value="">Todas</option>
@@ -519,6 +548,7 @@ export default function AuditPage() {
       {exporting ? (
         <AuditExportDialog
           defaults={{
+            identity_kind: filters.identity_kind,
             actor: filters.actor,
             start: filters.start,
             end: filters.end,

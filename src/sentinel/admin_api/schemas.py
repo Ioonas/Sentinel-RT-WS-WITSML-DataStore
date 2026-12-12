@@ -315,6 +315,19 @@ class InvitationSummaryView(BaseModel):
     expires_at: datetime
 
 
+class InvitationPreviewRequest(StrictModel):
+    token: str = Field(min_length=10, max_length=512)
+
+
+class InvitationPreviewView(BaseModel):
+    email: str
+    role: str
+    expires_at: datetime
+    invited_by: str | None = None
+    # Solo acceso web vinculado: cuenta de servicio cuyos datos verá.
+    linked_service_account: str | None = None
+
+
 class AcceptInvitationRequest(StrictModel):
     token: str = Field(min_length=10, max_length=512)
     password: str = Field(min_length=15, max_length=1024)

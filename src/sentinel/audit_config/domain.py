@@ -24,6 +24,17 @@ class AuditChannel(StrEnum):
     MAIL = "mail"
 
 
+#: Tipo de identidad que actúa en cada canal. Solo las personas entran al panel,
+#: solo las cuentas de servicio usan la API WITSML y los procesos internos
+#: (retención, correo) registran como sistema. Por eso el canal identifica el tipo
+#: sin consultar las tablas de identidades, que pueden haber borrado al actor.
+IDENTITY_KIND_CHANNELS: dict[str, tuple[str, ...]] = {
+    "human": (AuditChannel.ADMIN.value,),
+    "service": (AuditChannel.WMLS.value,),
+    "system": (AuditChannel.SYSTEM.value, AuditChannel.MAIL.value),
+}
+
+
 @dataclass
 class ServerConfig:
     """Única fuente de verdad de la metadata de ``capServer`` (DRY, §6)."""

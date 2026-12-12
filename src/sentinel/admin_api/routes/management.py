@@ -1102,8 +1102,10 @@ async def search_audit_events(
     correlation_id_value: str | None = Query(default=None, alias="correlation_id"),
     start: datetime | None = None,
     end: datetime | None = None,
+    identity_kind: str | None = Query(default=None, pattern="^(human|service|system)$"),
 ) -> AuditPage:
     events, next_cursor = await services.audit.search(
+        identity_kind=identity_kind,
         limit=limit,
         cursor=cursor,
         after_id=after_id,
@@ -1166,6 +1168,7 @@ async def export_audit_events(
     correlation_id_value: str | None = Query(default=None, alias="correlation_id"),
     start: datetime | None = None,
     end: datetime | None = None,
+    identity_kind: str | None = Query(default=None, pattern="^(human|service|system)$"),
     tz: str | None = Query(default=None, max_length=64),
     utc_offset: int | None = Query(default=None, ge=-840, le=840),
 ) -> Response:
@@ -1178,6 +1181,7 @@ async def export_audit_events(
         "correlation_id": correlation_id_value or None,
         "start": start,
         "end": end,
+        "identity_kind": identity_kind or None,
     }
     events, truncated = await services.audit.collect(
         max_events=AUDIT_EXPORT_MAX_EVENTS, **filters
@@ -1207,6 +1211,7 @@ async def export_audit_events(
         details={
             "format": export_format,
             "actor_filter": actor,
+            "identity_kind_filter": identity_kind,
             "events": len(events),
             "truncated": truncated,
         },

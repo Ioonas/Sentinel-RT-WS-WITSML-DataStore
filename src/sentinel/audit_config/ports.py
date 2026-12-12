@@ -60,6 +60,7 @@ class AuditRepositoryPort(Protocol):
         correlation_id: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
+        identity_kind: str | None = None,
     ) -> tuple[list[AuditEvent], int | None]: ...
 
     async def actors(self, limit: int = 500) -> list[AuditActorSummary]: ...

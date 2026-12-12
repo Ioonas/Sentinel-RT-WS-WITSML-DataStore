@@ -564,3 +564,138 @@ table.fixedTable td {
     grid-column: 2;
   }
 }
+
+/* ---------- Altas: cuentas de servicio e invitaciones ---------- */
+
+.fieldError {
+  color: var(--color-danger-text);
+  font-size: 0.82rem;
+}
+
+.choiceGroup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.choiceGroup legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.choice:hover {
+  border-color: var(--color-border-strong);
+}
+
+.choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.choice input {
+  margin-top: 3px;
+  accent-color: var(--color-accent);
+}
+
+.choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choice strong {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.choice > span > span {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.choiceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.choiceList legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+}
+
+.roleCan {
+  margin: 6px 0 0;
+  padding-left: 1.1em;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.connection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.connection dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  margin: 0;
+}
+
+.connection dt {
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+
+.connection dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.connection dd > code {
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 560px) {
+  .choiceGroup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .connection dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fieldNote {
+  color: var(--color-warn-text);
+  font-size: 0.82rem;
+}

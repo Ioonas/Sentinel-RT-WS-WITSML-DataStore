@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from sentinel.audit_config.domain import (
+    IDENTITY_KIND_CHANNELS,
     SERVICE_NAMES,
     AuditActorSummary,
     AuditChannel,
@@ -985,8 +986,14 @@ class SqlAlchemyAuditRepository:
         correlation_id: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
+        identity_kind: str | None = None,
     ) -> tuple[list[AuditEvent], int | None]:
         stmt = select(AuditEventRow)
+        if identity_kind:
+            channels = IDENTITY_KIND_CHANNELS.get(identity_kind)
+            if channels is None:
+                return [], None
+            stmt = stmt.where(AuditEventRow.channel.in_(channels))
         if cursor is not None:
             stmt = stmt.where(AuditEventRow.id < cursor)
         if after_id is not None:

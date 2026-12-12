@@ -23,7 +23,11 @@ export default function LoginPage() {
   const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ email: "", password: "" });
+  // Tras aceptar una invitación se llega con el correo ya escrito.
+  const [form, setForm] = useState(() => ({
+    email: new URLSearchParams(window.location.search).get("email") ?? "",
+    password: "",
+  }));
 
   const [sessionEnded, setSessionEnded] = useState(false);
 

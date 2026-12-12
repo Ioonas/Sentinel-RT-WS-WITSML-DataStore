@@ -13,6 +13,18 @@ import {
   PasswordInput,
 } from "@/components/ui";
 import { fitGrantsToRole, GrantEditor, QueryEmptyRow } from "@/components/dashboard";
+import {
+  ServicePermissions,
+  canDelete,
+  grantsFromMatrix,
+  isEmpty,
+  matrixFromGrants,
+  presetMatrix,
+  presetOf,
+  roleForMatrix,
+  type PermissionMatrix,
+  type Preset,
+} from "@/components/ServicePermissions";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ModalDialog } from "@/components/Dialog";
@@ -87,11 +99,10 @@ export default function ServiceAccountsPage() {
   const [deleting, setDeleting] = useState<ServiceAccountView | null>(null);
   const [deletedNotice, setDeletedNotice] = useState<ServiceAccountDeleted | null>(null);
   const [name, setName] = useState("");
-  const [role, setRole] = useState("reader");
-  const [grants, setGrants] = useState<Grant[]>([{ object_type: "*", action: "read", uid_well: null }]);
+  const [matrix, setMatrix] = useState<PermissionMatrix>(() => presetMatrix("read"));
+  const [preset, setPreset] = useState<Preset>("read");
   const [allWells, setAllWells] = useState(false);
   const [cascade, setCascade] = useState(false);
-  const [roleNotice, setRoleNotice] = useState<string | null>(null);
   const [replacesId, setReplacesId] = useState("");
   const [credential, setCredential] = useState("");
   const [credentialConfirm, setCredentialConfirm] = useState("");
@@ -121,14 +132,29 @@ export default function ServiceAccountsPage() {
   const [editing, setEditing] = useState<ServiceAccountView | null>(null);
   const [editRole, setEditRole] = useState("reader");
   const [editGrants, setEditGrants] = useState<Grant[]>([]);
+  // null: la cuenta tiene permisos limitados a pozos y se edita con el editor detallado.
+  const [editMatrix, setEditMatrix] = useState<PermissionMatrix | null>(null);
+  const [editPreset, setEditPreset] = useState<Preset>("custom");
   const [editAllWells, setEditAllWells] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editRoleNotice, setEditRoleNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [savedCredential, setSavedCredential] = useState(false);
+
+  const trimmedName = name.trim();
+  const nameProblem = accountNameProblem(trimmedName, data ?? []);
 
   async function create(event: FormEvent) {
     event.preventDefault();
+    if (nameProblem) {
+      setFormError(nameProblem);
+      return;
+    }
+    if (isEmpty(matrix)) {
+      setFormError("Elija al menos un permiso.");
+      return;
+    }
     if (credential && credential !== credentialConfirm) {
       setFormError("La credencial y su repetición no coinciden.");
       return;
@@ -142,12 +168,13 @@ export default function ServiceAccountsPage() {
         api<CreatedAccount>("/service-accounts", {
           method: "POST",
           body: JSON.stringify({
-            name,
-            role,
-            grants,
+            name: trimmedName,
+            // El rol se deduce de los permisos: el servidor exige "writer" para escribir o borrar.
+            role: roleForMatrix(matrix),
+            grants: grantsFromMatrix(matrix),
             // null = todos los pozos; lista vacía = solo los pozos que la cuenta cree.
             well_scope: allWells ? null : [],
-            can_cascade_delete: role === "reader" ? false : cascade,
+            can_cascade_delete: canDelete(matrix) ? cascade : false,
             replaces_account_id: replacesId || null,
             replacement_grace_days: replacesId ? Number(graceDays) : undefined,
             credential: credential || undefined,
@@ -155,16 +182,17 @@ export default function ServiceAccountsPage() {
         }),
       );
       setCreated(result);
+      setSavedCredential(false);
       setCreating(false);
       setName("");
       setAllWells(false);
       setCascade(false);
-      setRoleNotice(null);
       setReplacesId("");
       setGraceDays("7");
       setCredential("");
       setCredentialConfirm("");
-      setGrants([{ object_type: "*", action: "read", uid_well: null }]);
+      setMatrix(presetMatrix("read"));
+      setPreset("read");
       reload();
     } catch (caught) {
       setFormError(caught instanceof ApiError ? caught.message : "No se pudo crear la cuenta.");
@@ -252,14 +280,6 @@ export default function ServiceAccountsPage() {
     }
   }
 
-  function changeRole(next: string) {
-    setRole(next);
-    const fitted = fitGrantsToRole(next, grants);
-    setGrants(fitted.grants);
-    if (next === "reader") setCascade(false);
-    setRoleNotice(conversionNotice(fitted.changed));
-  }
-
   function changeEditRole(next: string) {
     setEditRole(next);
     const fitted = fitGrantsToRole(next, editGrants);
@@ -271,6 +291,9 @@ export default function ServiceAccountsPage() {
     setEditing(account);
     setEditRole(account.role);
     setEditGrants(account.grants);
+    const asMatrix = matrixFromGrants(account.grants);
+    setEditMatrix(asMatrix);
+    setEditPreset(asMatrix ? presetOf(asMatrix) : "custom");
     setEditAllWells(account.well_scope === null);
     setEditError(null);
     setEditRoleNotice(null);
@@ -290,10 +313,14 @@ export default function ServiceAccountsPage() {
       // El alcance solo se envía si cambió: crece al crear pozos, nunca se asigna a mano.
       // "Todos los pozos" se guarda como null; "ninguno" como lista vacía.
       const scopeChanged = editAllWells !== (editing.well_scope === null);
-      const body: { role: string; grants: Grant[]; well_scope?: null | [] } = {
-        role: editRole,
-        grants: editGrants,
-      };
+      if (editMatrix && isEmpty(editMatrix)) {
+        setEditError("Elija al menos un permiso.");
+        setEditBusy(false);
+        return;
+      }
+      const body: { role: string; grants: Grant[]; well_scope?: null | [] } = editMatrix
+        ? { role: roleForMatrix(editMatrix), grants: grantsFromMatrix(editMatrix) }
+        : { role: editRole, grants: editGrants };
       if (scopeChanged) {
         body.well_scope = editAllWells ? null : [];
       }
@@ -613,49 +640,51 @@ export default function ServiceAccountsPage() {
             Editar «{editing.name}»
           </h2>
           <p className={dialogStyles.text}>
-            Cambiar el rol, los permisos o el alcance de pozos. Los cambios aplican a las próximas peticiones de la
-            cuenta.
+            Cambiar lo que puede hacer la cuenta y los pozos que ve. Aplica desde su próxima petición.
           </p>
           {editError ? <Alert>{editError}</Alert> : null}
           <form className={dialogStyles.form} onSubmit={saveEdit}>
-            <Field label="Rol" htmlFor="edit-role">
-              <Select
-                id="edit-role"
-                data-initial-focus=""
-                value={editRole}
-                onChange={(event) => changeEditRole(event.target.value)}
-              >
-                {SERVICE_ROLES.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <div>
-              <span className={styles.groupLabel}>Permisos</span>
-              {editRoleNotice ? (
-                <div className={views.grantNotice}>
-                  <Alert tone="info">{editRoleNotice}</Alert>
+            {editMatrix ? (
+              <ServicePermissions
+                idPrefix="edit"
+                matrix={editMatrix}
+                preset={editPreset}
+                onChange={(next, nextPreset) => {
+                  setEditMatrix(next);
+                  setEditPreset(nextPreset);
+                }}
+              />
+            ) : (
+              <>
+                <Alert tone="info">
+                  Esta cuenta tiene permisos limitados a pozos concretos, así que se editan permiso por permiso.
+                </Alert>
+                <Field label="Rol" htmlFor="edit-role">
+                  <Select
+                    id="edit-role"
+                    data-initial-focus=""
+                    value={editRole}
+                    onChange={(event) => changeEditRole(event.target.value)}
+                  >
+                    {SERVICE_ROLES.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <div>
+                  <span className={styles.groupLabel}>Permisos</span>
+                  {editRoleNotice ? (
+                    <div className={views.grantNotice}>
+                      <Alert tone="info">{editRoleNotice}</Alert>
+                    </div>
+                  ) : null}
+                  <GrantEditor grants={editGrants} onChange={setEditGrants} role={editRole} />
                 </div>
-              ) : null}
-              <GrantEditor grants={editGrants} onChange={setEditGrants} role={editRole} />
-            </div>
-            <div>
-              <label className={styles.groupLabel}>
-                <input
-                  type="checkbox"
-                  checked={editAllWells}
-                  onChange={(event) => setEditAllWells(event.target.checked)}
-                />{" "}
-                Acceso a todos los pozos
-              </label>
-              <p className={styles.faint}>
-                {editAllWells
-                  ? "La cuenta ve todos los pozos, incluidos los que se creen después."
-                  : "La cuenta solo ve los pozos y objetos que ella misma crea. El alcance no se asigna a mano."}
-              </p>
-            </div>
+              </>
+            )}
+            <WellScopeChoice name="edit-scope" allWells={editAllWells} onChange={setEditAllWells} />
             <div className={dialogStyles.actions}>
               <Button type="button" variant="ghost" onClick={closeEdit} disabled={editBusy}>
                 Cancelar
@@ -712,18 +741,44 @@ export default function ServiceAccountsPage() {
         </Alert>
       ) : null}
 
-      {created ? (
+      {created && !created.credential.secret ? (
         <Alert tone="ok">
-          Cuenta <strong>{created.account.name}</strong> creada.{" "}
-          {created.credential.secret ? (
-            <>
-              Guarde ahora la credencial: no volverá a mostrarse.
-              <SecretBox secret={created.credential.secret} />
-            </>
-          ) : (
-            created.credential.message
-          )}
+          Cuenta <strong>{created.account.name}</strong> creada. {created.credential.message}
         </Alert>
+      ) : null}
+
+      {created?.credential.secret ? (
+        <ModalDialog
+          titleId="created-account-title"
+          wide
+          onClose={() => {
+            // Cerrar sin confirmar haría perder la credencial: solo se cierra con "Listo".
+            if (savedCredential) setCreated(null);
+          }}
+        >
+          <h2 id="created-account-title" className={dialogStyles.title}>
+            Cuenta «{created.account.name}» creada
+          </h2>
+          <p className={dialogStyles.text}>
+            Configure el programa con estos datos. La credencial no volverá a mostrarse; si se pierde, habrá que
+            generar otra.
+          </p>
+          <ConnectionDetails username={created.account.name} secret={created.credential.secret} />
+          <label className={views.check}>
+            <input
+              type="checkbox"
+              data-initial-focus
+              checked={savedCredential}
+              onChange={(event) => setSavedCredential(event.target.checked)}
+            />
+            Ya guardé la credencial en un lugar seguro
+          </label>
+          <div className={dialogStyles.actions}>
+            <Button variant="primary" disabled={!savedCredential} onClick={() => setCreated(null)}>
+              Listo
+            </Button>
+          </div>
+        </ModalDialog>
       ) : null}
 
       {rotated ? (
@@ -888,69 +943,65 @@ export default function ServiceAccountsPage() {
             Nueva cuenta de servicio
           </h2>
           <p className={dialogStyles.text}>
-            La credencial se muestra una sola vez al crearla. Necesita al menos un permiso.
+            Un programa usa esta cuenta para conectarse a la API WITSML. Al crearla verá su credencial una sola vez.
           </p>
           {formError ? <Alert>{formError}</Alert> : null}
           <form className={styles.form} onSubmit={create}>
-            <Field label="Nombre" htmlFor="account-name" hint="3 a 64 caracteres, único.">
+            <Field
+              label="Nombre"
+              htmlFor="account-name"
+              hint={
+                trimmedName && nameProblem
+                  ? undefined
+                  : "Es el usuario con el que el programa se conecta a la API WITSML. 3 a 64 caracteres: letras sin acento, números, punto, guion y guion bajo."
+              }
+            >
               <Input
                 id="account-name"
                 data-initial-focus
                 required
                 minLength={3}
                 maxLength={64}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="por ejemplo, perforacion.norte"
+                aria-invalid={Boolean(trimmedName && nameProblem) || undefined}
+                aria-describedby={trimmedName && nameProblem ? "account-name-problem" : undefined}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
-            </Field>
-            <Field
-              label="Rol"
-              htmlFor="account-role"
-              hint="Solo lectura consulta el Store; lectura y escritura también puede modificarlo."
-            >
-              <Select id="account-role" value={role} onChange={(event) => changeRole(event.target.value)}>
-                {SERVICE_ROLES.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <div>
-              <span className={styles.groupLabel}>Permisos</span>
-              {roleNotice ? (
-                <div className={views.grantNotice}>
-                  <Alert tone="info">{roleNotice}</Alert>
-                </div>
+              {trimmedName && nameProblem ? (
+                <span id="account-name-problem" className={views.fieldError}>
+                  {nameProblem}
+                </span>
               ) : null}
-              <GrantEditor grants={grants} onChange={setGrants} role={role} />
-            </div>
-            <div>
-              <label className={styles.groupLabel}>
-                <input type="checkbox" checked={allWells} onChange={(event) => setAllWells(event.target.checked)} />{" "}
-                Acceso a todos los pozos
-              </label>
-              <p className={styles.faint}>
-                {allWells
-                  ? "La cuenta ve todos los pozos, incluidos los que se creen después."
-                  : "La cuenta solo ve los pozos y objetos que ella misma crea. Al inicio no ve ninguno."}
-              </p>
-            </div>
+            </Field>
+            <ServicePermissions
+              idPrefix="create"
+              matrix={matrix}
+              preset={preset}
+              onChange={(next, nextPreset) => {
+                setMatrix(next);
+                setPreset(nextPreset);
+                if (!canDelete(next)) setCascade(false);
+              }}
+            />
+            <WellScopeChoice name="create-scope" allWells={allWells} onChange={setAllWells} />
             <details className={styles.advanced}>
               <summary>Opciones avanzadas</summary>
               <div className={styles.form}>
                 <label className={styles.groupLabel}>
                   <input
                     type="checkbox"
-                    checked={cascade && role !== "reader"}
-                    disabled={role === "reader"}
+                    checked={cascade && canDelete(matrix)}
+                    disabled={!canDelete(matrix)}
                     onChange={(event) => setCascade(event.target.checked)}
                   />{" "}
                   Permitir borrado en cascada
                 </label>
                 <p className={styles.faint}>
-                  {role === "reader"
-                    ? "No disponible con el rol Solo lectura: la cuenta no puede borrar."
+                  {!canDelete(matrix)
+                    ? "Solo para cuentas que pueden borrar."
                     : "Solo aplica a esta cuenta y no se puede cambiar después. Sin esta opción, borrar un pozo con hijos devuelve error."}
                 </p>
                 <Field
@@ -1023,6 +1074,94 @@ export default function ServiceAccountsPage() {
           </form>
         </ModalDialog>
       ) : null}
+    </div>
+  );
+}
+
+/** Motivo por el que el nombre no sirve, o null. Repite las reglas del servidor para avisar antes de enviar. */
+function accountNameProblem(name: string, accounts: ServiceAccountView[]): string | null {
+  if (!name) return "Escriba un nombre.";
+  if (name.length < 3) return "Use al menos 3 caracteres.";
+  if (name.length > 64) return "Use como máximo 64 caracteres.";
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+    return "Solo letras sin acento, números, punto, guion y guion bajo; sin espacios.";
+  }
+  const same = accounts.find((account) => account.name.toLowerCase() === name.toLowerCase());
+  if (same) {
+    return same.name === name
+      ? "Ya existe una cuenta con ese nombre."
+      : `Ya existe «${same.name}»; un nombre que solo cambia mayúsculas se confunde fácilmente.`;
+  }
+  return null;
+}
+
+/** Alcance de pozos: los que crea la propia cuenta (recomendado) o todos. */
+function WellScopeChoice({
+  name,
+  allWells,
+  onChange,
+}: {
+  name: string;
+  allWells: boolean;
+  onChange: (allWells: boolean) => void;
+}) {
+  return (
+    <fieldset className={views.choiceGroup}>
+      <legend>Pozos que ve</legend>
+      <label className={views.choice}>
+        <input type="radio" name={name} checked={!allWells} onChange={() => onChange(false)} />
+        <span>
+          <strong>Solo los que crea</strong>
+          <span>Recomendado. Empieza sin pozos y ve los que ella misma da de alta.</span>
+        </span>
+      </label>
+      <label className={views.choice}>
+        <input type="radio" name={name} checked={allWells} onChange={() => onChange(true)} />
+        <span>
+          <strong>Todos los pozos</strong>
+          <span>Incluye los de otras cuentas y los que se creen después.</span>
+        </span>
+      </label>
+    </fieldset>
+  );
+}
+
+/** Datos de conexión de una cuenta recién creada, con botón para copiarlos juntos. */
+function ConnectionDetails({ username, secret }: { username: string; secret: string }) {
+  const endpoint = `${window.location.origin}/witsml`;
+  const [copied, setCopied] = useState(false);
+  const text = `Servicio WITSML: ${endpoint}\nUsuario: ${username}\nCredencial: ${secret}`;
+  return (
+    <div className={views.connection}>
+      <dl>
+        <dt>Servicio WITSML</dt>
+        <dd>
+          <code>{endpoint}</code>
+        </dd>
+        <dt>Usuario</dt>
+        <dd>
+          <code>{username}</code>
+        </dd>
+        <dt>Credencial</dt>
+        <dd>
+          <SecretBox secret={secret} />
+        </dd>
+      </dl>
+      <div>
+        <Button
+          size="sm"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopied(true);
+            } catch {
+              setCopied(false);
+            }
+          }}
+        >
+          {copied ? "Datos copiados" : "Copiar los tres datos"}
+        </Button>
+      </div>
     </div>
   );
 }

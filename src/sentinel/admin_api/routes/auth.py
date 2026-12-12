@@ -19,6 +19,8 @@ from sentinel.admin_api.deps import (
 from sentinel.admin_api.schemas import (
     AcceptInvitationRequest,
     GrantView,
+    InvitationPreviewRequest,
+    InvitationPreviewView,
     LinkedAccountView,
     LoginRequest,
     MessageView,
@@ -230,6 +232,24 @@ async def reset_password(
         correlation_id=correlation_id(request),
     )
     return MessageView(message="La contraseña fue restablecida.")
+
+
+@router.post("/invitations/preview", response_model=InvitationPreviewView)
+async def preview_invitation(
+    payload: InvitationPreviewRequest,
+    request: Request,
+    services: RequestServices = Depends(get_services),
+) -> InvitationPreviewView:
+    """Lo que ve la persona invitada antes de aceptar. El token viaja en el cuerpo, no en la URL."""
+    rate_limit(request, "preview-invitation", limit=20)
+    invitation, inviter, account = await services.identities.preview_invitation(payload.token)
+    return InvitationPreviewView(
+        email=invitation.email,
+        role=invitation.role.value,
+        expires_at=invitation.expires_at,
+        invited_by=inviter,
+        linked_service_account=account,
+    )
 
 
 @router.post(

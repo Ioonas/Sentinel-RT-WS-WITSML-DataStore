@@ -50,3 +50,37 @@ async def test_operacion_abarca_todos_los_tipos(admin_client: AsyncClient, csrf:
     counts = {item["action"]: item["events"] for item in listed.json()}
     assert counts["wmls.AddToStore.well"] == 1
     assert counts["wmls.AddToStore.wellbore"] == 1
+
+
+async def test_filtro_por_tipo_de_identidad(admin_client: AsyncClient, csrf: str) -> None:
+    secret = await create_writer(admin_client, csrf)
+    added = await soap(
+        admin_client, "WMLS_AddToStore", secret, {"WMLtypeIn": "well", "XMLin": WELL}
+    )
+    assert result(added) == 1
+
+    async def channels(kind: str) -> set[str]:
+        response = await admin_client.get(
+            "/admin-api/v1/audit-events", params={"limit": "200", "identity_kind": kind}
+        )
+        assert response.status_code == 200, response.text
+        return {item["channel"] for item in response.json()["items"]}
+
+    # La persona del panel creó la cuenta; la cuenta de servicio dio de alta el pozo.
+    assert await channels("human") == {"admin"}
+    assert await channels("service") == {"wmls"}
+    assert await channels("system") <= {"system", "mail"}
+
+    rejected = await admin_client.get(
+        "/admin-api/v1/audit-events", params={"identity_kind": "robot"}
+    )
+    assert rejected.status_code == 422
+
+    exported = await admin_client.get(
+        "/admin-api/v1/audit-events/export",
+        params={"format": "json", "identity_kind": "service"},
+    )
+    assert exported.status_code == 200, exported.text
+    body = exported.json()
+    assert body["filters"]["identity_kind"] == "service"
+    assert body["events"] and {event["channel"] for event in body["events"]} == {"wmls"}

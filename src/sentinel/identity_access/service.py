@@ -702,6 +702,37 @@ class IdentityService:
             raise ConflictError("La invitación ya fue cancelada o reemplazada.")
         return invitation
 
+    async def preview_invitation(
+        self, token: str
+    ) -> tuple[InvitationRecord, str | None, str | None]:
+        """Datos que ve la persona invitada antes de crear su contraseña.
+
+        Devuelve la invitación, el nombre de quien la envió y, si es acceso web
+        vinculado, el nombre de la cuenta de servicio. No consume la invitación.
+        """
+        invitation = await self._repo.get_invitation_by_token_hash(
+            self._tokens.hash_token(token)
+        )
+        now = self._clock.now()
+        if (
+            invitation is None
+            or invitation.accepted_at is not None
+            or invitation.revoked_at is not None
+            or invitation.expires_at <= now
+        ):
+            raise ValidationError("La invitación no es válida o ha expirado.")
+        inviter = await self._repo.get_admin_user(invitation.created_by)
+        account = (
+            await self._repo.get_service_account(invitation.linked_service_account_id)
+            if invitation.linked_service_account_id
+            else None
+        )
+        return (
+            invitation,
+            inviter.display_name if inviter is not None else None,
+            account.name if account is not None else None,
+        )
+
     async def accept_invitation(
         self, token: str, password: str, display_name: str | None = None
     ) -> AdminUserRecord:
