@@ -22,7 +22,7 @@ from sentinel.shared.clock import Clock
 from sentinel.shared.ids import IdGenerator
 from sentinel.witsml_application.audit_details import wmls_details
 from sentinel.witsml_application.domain.codes import WmlsCode, base_message
-from sentinel.witsml_application.domain.errors import WitsmlError
+from sentinel.witsml_application.domain.errors import WitsmlError, rights_denied
 from sentinel.witsml_application.domain.models import (
     ChangeLogRecord,
     LogCurve,
@@ -216,7 +216,9 @@ class WitsmlStoreService:
                 # No se revela la existencia de objetos fuera de alcance.
                 if query.uid_well is not None or query.uid is not None:
                     continue
-                raise WitsmlError(WmlsCode.INSUFFICIENT_RIGHTS)
+                raise self._rights_denied(
+                    principal, WitsmlAction.READ, object_type, query.uid_well
+                )
             repo = self._repository(object_type)
             records = await repo.list(
                 ListFilter(
@@ -974,7 +976,15 @@ class WitsmlStoreService:
                 principal.allows_witsml(WitsmlAction.WRITE, object_type, uid_well)
                 or (object_type == "well" and principal.allows_create_well())
             ):
-                raise WitsmlError(WmlsCode.INSUFFICIENT_RIGHTS)
+                # Un pozo nuevo nunca está en el alcance: lo que falta es la
+                # escritura global sobre pozos, no el alcance.
+                raise self._rights_denied(
+                    principal,
+                    WitsmlAction.WRITE,
+                    object_type,
+                    uid_well,
+                    reason="grant" if object_type == "well" else None,
+                )
             uid = xd.normalize_uid(xd.attr(element, "uid")) or self._ids.new_uid()
             element.set("uid", uid)
             # ``mudLog`` es de crecimiento aleatorio: se conserva el
@@ -1221,7 +1231,9 @@ class WitsmlStoreService:
             if object_type == "well":
                 uid_well = uid
             if not principal.allows_witsml(WitsmlAction.WRITE, object_type, uid_well):
-                raise WitsmlError(WmlsCode.INSUFFICIENT_RIGHTS)
+                raise self._rights_denied(
+                    principal, WitsmlAction.WRITE, object_type, uid_well
+                )
 
             existing = await self._load_existing(
                 object_type, uid, uid_well, uid_wellbore, for_update=True
@@ -1549,6 +1561,24 @@ class WitsmlStoreService:
             return now + timedelta(seconds=config.growing_timeout_seconds), history
         return record.growing_until, history
 
+    @staticmethod
+    def _rights_denied(
+        principal: Principal,
+        action: WitsmlAction,
+        object_type: str,
+        uid_well: str | None,
+        *,
+        reason: str | None = None,
+    ) -> WitsmlError:
+        """-414 con el motivo: pozo fuera de alcance o permiso de la acción faltante."""
+        return rights_denied(
+            reason or principal.witsml_denial(action, object_type, uid_well),
+            account=principal.name,
+            action=action.value,
+            object_type=object_type,
+            uid_well=uid_well,
+        )
+
     # ------------------------------------------------------------------
     # DeleteFromStore
     # ------------------------------------------------------------------
@@ -1655,7 +1685,9 @@ class WitsmlStoreService:
             if not principal.allows_witsml(
                 WitsmlAction.DELETE, object_type, uid_well
             ):
-                raise WitsmlError(WmlsCode.INSUFFICIENT_RIGHTS)
+                raise self._rights_denied(
+                    principal, WitsmlAction.DELETE, object_type, uid_well
+                )
             existing = await self._load_existing(
                 object_type, uid, uid_well, uid_wellbore, for_update=True
             )
@@ -1993,7 +2025,9 @@ class WitsmlStoreService:
             if not principal.allows_witsml(
                 WitsmlAction.DELETE, child_type, child.uid_well
             ):
-                raise WitsmlError(WmlsCode.INSUFFICIENT_RIGHTS)
+                raise self._rights_denied(
+                    principal, WitsmlAction.DELETE, child_type, child.uid_well
+                )
         for child_type, child in plan:
             await self._delete_record(child_type, child)
             await self._record_delete(child_type, child, now)

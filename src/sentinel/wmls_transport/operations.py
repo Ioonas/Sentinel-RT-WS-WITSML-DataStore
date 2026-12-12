@@ -55,8 +55,12 @@ def _ascii_fields(fields: dict[str, str | int]) -> dict[str, str | int]:
     """
     message = fields.get("SuppMsgOut")
     if isinstance(message, str) and not message.isascii():
+        # NFKD separa la letra de su acento; se quitan los acentos (marcas Mn)
+        # para que "está" quede "esta" y no "esta?". Lo que no tenga
+        # equivalente ASCII sí se sustituye por "?".
         decomposed = unicodedata.normalize("NFKD", message)
-        fields["SuppMsgOut"] = decomposed.encode("ascii", "replace").decode("ascii")
+        plain = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+        fields["SuppMsgOut"] = plain.encode("ascii", "replace").decode("ascii")
     return fields
 
 

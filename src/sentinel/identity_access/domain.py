@@ -161,6 +161,25 @@ class Principal:
             return False
         return any(grant.allows(action, object_type, uid_well) for grant in self.grants)
 
+    def witsml_denial(
+        self, action: WitsmlAction, object_type: str, uid_well: str | None
+    ) -> str | None:
+        """Motivo por el que ``allows_witsml`` niega la acción, o ``None`` si la permite.
+
+        ``"scope"``: el pozo está fuera del alcance de la cuenta.
+        ``"grant"``: la cuenta no tiene la acción para ese tipo de objeto (o para
+        ese pozo, si el permiso está limitado a pozos concretos).
+        """
+        if self.allows_witsml(action, object_type, uid_well):
+            return None
+        if (
+            uid_well is not None
+            and self.well_scope is not None
+            and _uid_key(uid_well) not in {_uid_key(well) for well in self.well_scope}
+        ):
+            return "scope"
+        return "grant"
+
     def has_grant(self, action: WitsmlAction, object_type: str) -> bool:
         if self.is_superadmin or self.is_system:
             return True
