@@ -272,6 +272,9 @@ class AuditService:
     async def actors(self, limit: int = 500) -> list[AuditActorSummary]:
         return await self._repo.actors(limit=limit)
 
+    async def actions(self, limit: int = 500) -> list[tuple[str, int]]:
+        return await self._repo.actions(limit=limit)
+
     async def collect(
         self, *, max_events: int, page_size: int = 500, **filters
     ) -> tuple[list[AuditEvent], bool]:

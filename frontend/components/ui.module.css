@@ -82,7 +82,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
-  margin-bottom: var(--space-5);
+  /* El contenedor de la página ya separa los bloques; aquí solo un respiro. */
+  margin-bottom: var(--space-1);
   flex-wrap: wrap;
 }
 

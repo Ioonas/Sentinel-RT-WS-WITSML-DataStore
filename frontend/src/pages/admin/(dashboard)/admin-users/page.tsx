@@ -1,7 +1,7 @@
 import { permissionLabel } from "@/lib/permissions";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@/components/navigation";
-import { Alert, Button, Card, Field, Input, PageHeader, Select, Spinner, StatusBadge } from "@/components/ui";
+import { Alert, Button, Field, Input, PageHeader, Select, Spinner, StatusBadge } from "@/components/ui";
 import { PermissionChecks, QueryEmptyRow } from "@/components/dashboard";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ModalDialog } from "@/components/Dialog";
@@ -17,7 +17,7 @@ import {
   type ProfileSessionView,
   type UserView,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, relativeTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useReauth } from "@/components/Reauth";
@@ -345,7 +345,7 @@ export default function AdminUsersPage() {
         </Alert>
       ) : null}
 
-      <Card>
+      <section className={views.listBlock}>
         <div className={styles.stack}>
           <div className={views.toolbar}>
             <h2>
@@ -406,7 +406,13 @@ export default function AdminUsersPage() {
                         </td>
                         <td data-label="Último acceso">
                           <span className={views.cellText}>
-                            {user.last_login_at ? formatDateTime(user.last_login_at) : "Nunca"}
+                            {user.last_login_at ? (
+                              <time dateTime={user.last_login_at} title={formatDateTime(user.last_login_at)}>
+                                {relativeTime(user.last_login_at)}
+                              </time>
+                            ) : (
+                              "Nunca"
+                            )}
                           </span>
                         </td>
                         <td className={views.actionsCell}>
@@ -424,9 +430,9 @@ export default function AdminUsersPage() {
             </div>
           )}
         </div>
-      </Card>
+      </section>
 
-      <Card>
+      <section className={views.listBlock}>
         <div className={styles.stack}>
           <div className={views.toolbar}>
             <div>
@@ -514,7 +520,7 @@ export default function AdminUsersPage() {
             </div>
           )}
         </div>
-      </Card>
+      </section>
 
       {inviting ? (
         <ModalDialog titleId="invite-title" wide busy={inviteBusy} onClose={() => setInviting(false)}>

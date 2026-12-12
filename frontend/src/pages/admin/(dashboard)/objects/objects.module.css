@@ -178,6 +178,26 @@
   align-items: end;
 }
 
+/* Solo en pantallas angostas: cuatro listas antes de los resultados ocupaban la pantalla. */
+.filtersToggle {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .filters {
+    padding: var(--space-4);
+  }
+
+  .filtersToggle {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+
+  .filterRow:not([data-open]) {
+    display: none;
+  }
+}
+
 .clear {
   justify-self: start;
 }

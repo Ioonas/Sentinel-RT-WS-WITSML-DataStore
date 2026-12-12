@@ -205,20 +205,7 @@ export function objectApiPath(item: ObjectTarget, suffix = ""): string {
   return `/objects/${encodeURIComponent(item.object_type)}/${encodeURIComponent(item.uid)}${suffix}${query ? `?${query}` : ""}`;
 }
 
-const relative = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
-
-/** "hace 5 min", "ayer"… para leer de un vistazo; la fecha exacta va en el title. */
-export function relativeTime(value: string): string {
-  const date = new Date(value);
-  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
-  const abs = Math.abs(seconds);
-  if (abs < 45) return "hace un momento";
-  if (abs < 3600) return relative.format(Math.round(seconds / 60), "minute");
-  if (abs < 86400) return relative.format(Math.round(seconds / 3600), "hour");
-  if (abs < 86400 * 30) return relative.format(Math.round(seconds / 86400), "day");
-  if (abs < 86400 * 365) return relative.format(Math.round(seconds / (86400 * 30)), "month");
-  return relative.format(Math.round(seconds / (86400 * 365)), "year");
-}
+export { relativeTime } from "@/lib/format";
 
 /** Zona horaria del navegador en el formato que exige WITSML (Z o ±hh:mm). */
 export function browserTimeZone(): string {

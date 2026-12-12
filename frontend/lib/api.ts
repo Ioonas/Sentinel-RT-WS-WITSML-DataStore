@@ -343,6 +343,8 @@ export type AuditActorView = {
   last_event_at: string;
 };
 
+export type AuditActionView = { action: string; events: number };
+
 export type RoleView = { name: string; permissions: string[] };
 export type PermissionView = { name: string };
 export type AccessView = {

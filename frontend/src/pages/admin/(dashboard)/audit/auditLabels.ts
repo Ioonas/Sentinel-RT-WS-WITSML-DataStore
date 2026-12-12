@@ -87,3 +87,92 @@ export function describeEvent(event: AuditEventView): string {
   const outcome = event.result === "denied" ? "el servidor lo denegó" : "el servidor respondió con error";
   return `${event.actor_name} intentó ${attempt} ${target} y ${outcome}${code ? ` (código ${code})` : ""}.`;
 }
+
+/* ---------- Filtro por operación ---------- */
+
+const WMLS_FILTER_LABELS: Record<string, string> = {
+  GetFromStore: "Consultas",
+  AddToStore: "Altas",
+  UpdateInStore: "Actualizaciones",
+  DeleteFromStore: "Borrados",
+  GetCap: "Capacidades (GetCap)",
+  GetVersion: "Versión (GetVersion)",
+  GetBaseMsg: "Mensajes (GetBaseMsg)",
+};
+
+const ADMIN_FILTER_LABELS: Record<string, string> = {
+  "auth.login": "Inicio de sesión",
+  "auth.logout": "Cierre de sesión",
+  "auth.reauthentication": "Confirmación de contraseña",
+  "auth.reauthentication.failed": "Confirmación de contraseña fallida",
+  "auth.recovery.requested": "Recuperación de contraseña solicitada",
+  "auth.password.reset": "Contraseña restablecida",
+  "profile.password.changed": "Cambio de contraseña",
+  "profile.session.revoked": "Sesión cerrada desde Mi cuenta",
+  "profile.sessions.revoked_others": "Otras sesiones cerradas",
+  "setup.session": "Configuración inicial: sesión",
+  "setup.completed": "Configuración inicial completada",
+  "invitation.created": "Invitación enviada",
+  "invitation.resent": "Invitación reenviada",
+  "invitation.revoked": "Invitación anulada",
+  "invitation.accepted": "Invitación aceptada",
+  "object.created": "Objeto creado desde el panel",
+  "object.deleted": "Objeto borrado desde el panel",
+  "object.owner_changed": "Cambio de cuenta dueña",
+  "audit.exported": "Auditoría exportada",
+  "mail.retried": "Correo reintentado",
+  "mail.delivery.failed": "Correo no entregado",
+};
+
+export type ActionOption = { value: string; label: string; events: number };
+
+/**
+ * Opciones del filtro "Operación" a partir de las acciones registradas.
+ *
+ * Las acciones WITSML se agrupan por operación ("wmls.GetFromStore" abarca todos
+ * los tipos de objeto; el servidor filtra por prefijo). Las del panel se listan
+ * una por una, con su nombre legible si se conoce.
+ */
+export function actionOptions(actions: { action: string; events: number }[]): {
+  wmls: ActionOption[];
+  admin: ActionOption[];
+  objectTypes: string[];
+} {
+  const wmls = new Map<string, number>();
+  const types = new Set<string>();
+  const admin: ActionOption[] = [];
+  for (const { action, events } of actions) {
+    const parts = action.split(".");
+    if (parts[0] === "wmls" && parts.length >= 2) {
+      const key = `wmls.${parts[1]}`;
+      wmls.set(key, (wmls.get(key) ?? 0) + events);
+      if (parts[2]) types.add(parts[2]);
+    } else {
+      admin.push({ value: action, label: ADMIN_FILTER_LABELS[action] ?? action, events });
+    }
+  }
+  const order = Object.keys(WMLS_FILTER_LABELS);
+  return {
+    wmls: [...wmls.entries()]
+      .map(([value, events]) => {
+        const operation = value.slice("wmls.".length);
+        return { value, label: WMLS_FILTER_LABELS[operation] ?? operation, events };
+      })
+      .sort((a, b) => {
+        const ia = order.indexOf(a.value.slice(5));
+        const ib = order.indexOf(b.value.slice(5));
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      }),
+    admin: admin.sort((a, b) => a.label.localeCompare(b.label, "es")),
+    objectTypes: [...types].sort(),
+  };
+}
+
+/** Nombre legible de la acción de un evento para la tabla; el nombre técnico va debajo. */
+export function actionDisplay(action: string): string {
+  const parts = action.split(".");
+  if (parts[0] === "wmls" && parts.length >= 2) {
+    return OPERATION_LABELS[parts[1]] ?? WMLS_FILTER_LABELS[parts[1]] ?? parts[1];
+  }
+  return ADMIN_FILTER_LABELS[action] ?? action;
+}

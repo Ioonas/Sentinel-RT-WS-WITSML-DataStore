@@ -3,35 +3,68 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type SessionView } from "@/lib/api";
 import { can } from "@/lib/permissions";
 import { useSession } from "@/components/SessionGate";
+import { roleLabel } from "@/lib/labels";
 import { Button } from "./ui";
 import styles from "./Shell.module.css";
 
 type NavItem = { href: string; label: string; permission?: string };
+type NavGroup = { label: string; items: NavItem[] };
 
 // Cada sección exige el permiso que el backend exige para leerla. "Resumen",
 // "Configuración" y "Mi cuenta" no piden ninguno: sus widgets se filtran por permiso.
-const NAV: NavItem[] = [
-  { href: "/admin/overview", label: "Resumen" },
-  { href: "/admin/server-configuration", label: "Configuración" },
-  { href: "/admin/service-accounts", label: "Cuentas de servicio", permission: "admin.identities.write" },
-  { href: "/admin/admin-users", label: "Usuarios", permission: "admin.identities.write" },
-  { href: "/admin/access", label: "Roles y acceso", permission: "admin.roles.read" },
-  { href: "/admin/objects", label: "Objetos WITSML", permission: "admin.objects.read" },
-  { href: "/admin/audit", label: "Auditoría", permission: "admin.audit.read" },
-  { href: "/admin/profile", label: "Mi cuenta" },
+// Se agrupan por tarea: lo que se consulta a diario, quién tiene acceso y el servidor.
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Operación",
+    items: [
+      { href: "/admin/overview", label: "Resumen" },
+      { href: "/admin/objects", label: "Objetos WITSML", permission: "admin.objects.read" },
+      { href: "/admin/audit", label: "Auditoría", permission: "admin.audit.read" },
+    ],
+  },
+  {
+    label: "Acceso",
+    items: [
+      { href: "/admin/service-accounts", label: "Cuentas de servicio", permission: "admin.identities.write" },
+      { href: "/admin/admin-users", label: "Usuarios", permission: "admin.identities.write" },
+      { href: "/admin/access", label: "Roles y acceso", permission: "admin.roles.read" },
+    ],
+  },
+  {
+    label: "Servidor",
+    items: [{ href: "/admin/server-configuration", label: "Configuración" }],
+  },
 ];
+
+const PROFILE: NavItem = { href: "/admin/profile", label: "Mi cuenta" };
+const NAV: NavItem[] = [...NAV_GROUPS.flatMap((group) => group.items), PROFILE];
 
 /** Secciones que ve una persona con acceso web vinculado: solo lectura de objetos. */
 const LINKED_NAV_HREFS = new Set(["/admin/objects", "/admin/profile"]);
 
+function isAllowed(session: SessionView, item: NavItem): boolean {
+  const linked = Boolean(session.is_linked || session.linked_service_account);
+  return (
+    (!linked || LINKED_NAV_HREFS.has(item.href)) &&
+    (item.permission === undefined || can(session, item.permission))
+  );
+}
+
 function allowedNav(session: SessionView | null | undefined): NavItem[] {
   if (!session) return [];
-  const linked = Boolean(session.is_linked || session.linked_service_account);
-  return NAV.filter(
-    (item) =>
-      (!linked || LINKED_NAV_HREFS.has(item.href)) &&
-      (item.permission === undefined || can(session, item.permission)),
-  );
+  return NAV.filter((item) => isAllowed(session, item));
+}
+
+function allowedGroups(session: SessionView | null | undefined): NavGroup[] {
+  if (!session) return [];
+  return NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => isAllowed(session, item)),
+  })).filter((group) => group.items.length > 0);
+}
+
+function isActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -39,6 +72,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const session = useSession();
   const items = allowedNav(session);
+  const groups = allowedGroups(session);
+  const user = session?.user;
+  const profileActive = isActive(pathname, PROFILE.href);
   const allowedHrefs = new Set(items.map((item) => item.href));
   // En pantallas angostas el menú se pliega tras un botón; al navegar se vuelve a cerrar.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -87,28 +123,59 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <nav id="admin-nav" aria-label="Administración" className={styles.nav}>
-          {items.map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={[styles.navItem, active ? styles.active : ""].join(" ")}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
+          {groups.map((group) => (
+            <div key={group.label} className={styles.navGroup}>
+              {/* Con un solo grupo visible (acceso vinculado) el título no aporta nada. */}
+              {groups.length > 1 ? <span className={styles.navGroupLabel}>{group.label}</span> : null}
+              {group.items.map((item) => {
+                const active = isActive(pathname, item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={[styles.navItem, active ? styles.active : ""].join(" ")}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className={styles.footer}>
-          <span className={styles.version}>v1.0.3 · WITSML 1.4.1.1</span>
-          <Button variant="ghost" size="sm" onClick={logout}>
-            Cerrar sesión
-          </Button>
+          {user ? (
+            <Link
+              href={PROFILE.href}
+              aria-current={profileActive ? "page" : undefined}
+              className={[styles.account, profileActive ? styles.accountActive : ""].join(" ")}
+              title="Mi cuenta: datos, contraseña y sesiones"
+            >
+              <span className={styles.avatar} aria-hidden="true">
+                {initials(user.display_name || user.email)}
+              </span>
+              <span className={styles.accountText}>
+                <strong>{user.display_name || user.email}</strong>
+                <small>{session?.linked_service_account ? `Lector de ${session.linked_service_account}` : roleLabel(user.role)}</small>
+              </span>
+            </Link>
+          ) : null}
+          <div className={styles.footerRow}>
+            <Button variant="ghost" size="sm" onClick={logout}>
+              Cerrar sesión
+            </Button>
+            <span className={styles.version}>v1.0.3</span>
+          </div>
         </div>
       </aside>
       <main className={styles.main}>{children}</main>
     </div>
   );
+}
+
+/** Iniciales para el distintivo de la cuenta: "Valdemar Martínez" → "VM". */
+function initials(name: string): string {
+  const words = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
 }

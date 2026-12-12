@@ -55,9 +55,21 @@
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-4);
   flex: 1;
   overflow-y: auto;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navGroupLabel {
+  padding: 0 12px var(--space-1);
+  color: var(--color-text-faint);
+  font-size: 0.76rem;
 }
 
 .navItem {
@@ -86,9 +98,77 @@
 .footer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   border-top: var(--border-width) solid var(--color-border);
   padding-top: var(--space-4);
+}
+
+.footerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap-reverse;
+  gap: var(--space-2);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  text-decoration: none;
+  border: var(--border-width) solid transparent;
+  transition: background var(--transition), border-color var(--transition);
+}
+
+.account:hover {
+  background: var(--color-surface-hover);
+  text-decoration: none;
+}
+
+.accountActive {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-soft);
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  border: var(--border-width) solid var(--color-border-strong);
+  color: var(--color-accent-strong);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.accountText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.accountText strong,
+.accountText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountText strong {
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.accountText small {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
 }
 
 .version {
@@ -162,9 +242,6 @@
 
   .sidebar[data-open] .footer {
     display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
     margin-top: var(--space-3);
   }
 

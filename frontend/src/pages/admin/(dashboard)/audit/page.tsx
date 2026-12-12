@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router";
 import {
   Alert,
   Button,
-  Card,
   Field,
   Input,
   PageHeader,
@@ -11,15 +10,23 @@ import {
   Spinner,
   StatusBadge,
 } from "@/components/ui";
-import { QueryEmptyRow, Section } from "@/components/dashboard";
-import { type AuditPage } from "@/lib/api";
+import { QueryEmptyRow } from "@/components/dashboard";
+import { type AuditActionView, type AuditActorView, type AuditPage } from "@/lib/api";
+import { objectTypeLabel } from "@/lib/labels";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import styles from "../dashboard.module.css";
 import { AuditEventDetail } from "./AuditEventDetail";
 import { AuditExportDialog, localInputToIso } from "./AuditExportDialog";
 import audit from "./audit.module.css";
-import { RESULT_LABELS, detailList, detailString, resultTone } from "./auditLabels";
+import {
+  RESULT_LABELS,
+  actionDisplay,
+  actionOptions,
+  detailList,
+  detailString,
+  resultTone,
+} from "./auditLabels";
 import { useAuditLiveUpdates } from "./useAuditLiveUpdates";
 
 const AUTO_REFRESH_KEY = "sentinel.audit.autoRefresh";
@@ -54,6 +61,13 @@ const EMPTY_FILTERS: Filters = {
   end: "",
 };
 
+/** Filtros que se pliegan tras "Más filtros": se usan con menos frecuencia. */
+const ADVANCED: (keyof Filters)[] = ["object_type", "object_uid", "correlation_id", "start", "end"];
+
+function hasAdvanced(filters: Filters): boolean {
+  return ADVANCED.some((key) => filters[key].trim() !== "");
+}
+
 /** Filtros que llegan en la URL, por ejemplo desde "Ver en auditoría" de un objeto. */
 function filtersFromUrl(params: URLSearchParams): Filters | null {
   const found = { ...EMPTY_FILTERS };
@@ -77,6 +91,10 @@ export default function AuditPage() {
   const [path, setPath] = useState<string | null>(null);
 
   const events = useApiQuery<AuditPage>(path);
+  const actors = useApiQuery<AuditActorView[]>("/audit-events/actors");
+  const actions = useApiQuery<AuditActionView[]>("/audit-events/actions");
+  const options = actionOptions(actions.data ?? []);
+  const [showMore, setShowMore] = useState(() => (initialFilters ? hasAdvanced(initialFilters) : false));
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
@@ -125,8 +143,8 @@ export default function AuditPage() {
   }
 
   useEffect(() => {
-    if (initialFilters) runSearch(initialFilters);
-    // Solo al abrir la página con filtros en la URL.
+    // Al abrir, los eventos más recientes (o los de los filtros que llegan en la URL).
+    runSearch(initialFilters ?? EMPTY_FILTERS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -172,97 +190,180 @@ export default function AuditPage() {
     setFilters((current) => ({ ...current, [key]: value }));
   }
 
+  /** Las listas filtran al elegir; los campos de texto esperan a "Buscar". */
+  function choose(key: keyof Filters, value: string) {
+    const next = { ...filters, [key]: value };
+    setFilters(next);
+    runSearch(next);
+  }
+
+  const activeCount = (Object.keys(filters) as (keyof Filters)[]).filter((key) => filters[key].trim()).length;
+  const actorNames = (actors.data ?? []).map((item) => item.actor_name);
+  const knownAction =
+    !filters.action ||
+    options.wmls.some((item) => item.value === filters.action) ||
+    options.admin.some((item) => item.value === filters.action);
+  const knownType = !filters.object_type || options.objectTypes.includes(filters.object_type);
+  const paged = history.length > 0 || Boolean(events.data?.next_cursor);
+
   return (
     <div className={styles.stack}>
       <PageHeader
         title="Auditoría"
         description="Registro inmutable de operaciones WMLS y administrativas. Nunca incluye contraseñas ni secretos."
         actions={
-          <>
-            <StatusBadge
-              status="neutral"
-              label={events.data ? `${rows.length} eventos` : "sin consulta"}
-            />
-            <Button onClick={() => setExporting(true)}>Exportar auditoría</Button>
-          </>
+          <Button onClick={() => setExporting(true)}>Exportar auditoría</Button>
         }
       />
 
       {events.error ? <Alert>{events.error.message}</Alert> : null}
 
-      <Card>
-        <form className={styles.form} onSubmit={search}>
-          <div className={styles.formRow}>
-            <Field label="Cuenta" htmlFor="audit-actor">
-              <Input id="audit-actor" value={filters.actor} onChange={(event) => update("actor", event.target.value)} />
-            </Field>
-            <Field label="Acción" htmlFor="audit-action">
-              <Input id="audit-action" value={filters.action} onChange={(event) => update("action", event.target.value)} />
-            </Field>
-            <Field label="Tipo de objeto" htmlFor="audit-object-type">
-              <Input
-                id="audit-object-type"
-                value={filters.object_type}
-                onChange={(event) => update("object_type", event.target.value)}
-              />
-            </Field>
-            <Field label="uid del objeto" htmlFor="audit-object-uid">
-              <Input
-                id="audit-object-uid"
-                value={filters.object_uid}
-                onChange={(event) => update("object_uid", event.target.value)}
-              />
-            </Field>
-          </div>
-          <div className={styles.formRow}>
-            <Field label="Resultado" htmlFor="audit-result">
-              <Select id="audit-result" value={filters.result} onChange={(event) => update("result", event.target.value)}>
-                <option value="">Todos</option>
-                <option value="success">Éxito</option>
-                <option value="denied">Denegado</option>
-                <option value="error">Error</option>
-              </Select>
-            </Field>
-            <Field label="ID de correlación" htmlFor="audit-correlation">
-              <Input
-                id="audit-correlation"
-                value={filters.correlation_id}
-                onChange={(event) => update("correlation_id", event.target.value)}
-              />
-            </Field>
-            <Field label="Desde" htmlFor="audit-start">
-              <Input
-                id="audit-start"
-                type="datetime-local"
-                value={filters.start}
-                onChange={(event) => update("start", event.target.value)}
-              />
-            </Field>
-            <Field label="Hasta" htmlFor="audit-end">
-              <Input
-                id="audit-end"
-                type="datetime-local"
-                value={filters.end}
-                onChange={(event) => update("end", event.target.value)}
-              />
-            </Field>
-          </div>
-          <div className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={events.loading}>
-              {events.loading ? "Consultando…" : "Buscar eventos"}
-            </Button>
+      <form className={audit.filters} onSubmit={search} aria-label="Filtros de auditoría">
+        <div className={audit.filterRow}>
+          <Field label="Cuenta o persona" htmlFor="audit-actor">
+            <Select id="audit-actor" value={filters.actor} onChange={(event) => choose("actor", event.target.value)}>
+              <option value="">Todas</option>
+              {actorNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+              {filters.actor && !actorNames.includes(filters.actor) ? (
+                <option value={filters.actor}>{filters.actor}</option>
+              ) : null}
+            </Select>
+          </Field>
+          <Field label="Operación" htmlFor="audit-action">
+            <Select id="audit-action" value={filters.action} onChange={(event) => choose("action", event.target.value)}>
+              <option value="">Todas</option>
+              {options.wmls.length > 0 ? (
+                <optgroup label="API WITSML">
+                  {options.wmls.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {options.admin.length > 0 ? (
+                <optgroup label="Panel">
+                  {options.admin.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {!knownAction ? <option value={filters.action}>{filters.action}</option> : null}
+            </Select>
+          </Field>
+          <Field label="Resultado" htmlFor="audit-result">
+            <Select id="audit-result" value={filters.result} onChange={(event) => choose("result", event.target.value)}>
+              <option value="">Todos</option>
+              <option value="success">Éxito</option>
+              <option value="denied">Denegado</option>
+              <option value="error">Error</option>
+            </Select>
+          </Field>
+          <div className={audit.filterButtons}>
             <Button
               type="button"
               variant="ghost"
-              onClick={() => {
-                setFilters(EMPTY_FILTERS);
-                setCursor(null);
-                setHistory([]);
-                setPath(null);
-              }}
+              aria-expanded={showMore}
+              aria-controls="audit-more-filters"
+              onClick={() => setShowMore((value) => !value)}
             >
-              Limpiar
+              {showMore ? "Menos filtros" : "Más filtros"}
             </Button>
+            {activeCount > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setFilters(EMPTY_FILTERS);
+                  runSearch(EMPTY_FILTERS);
+                }}
+              >
+                Limpiar
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {showMore ? (
+          <div id="audit-more-filters" className={audit.moreFilters}>
+            <div className={audit.filterRow}>
+              <Field label="Tipo de objeto" htmlFor="audit-object-type">
+                <Select
+                  id="audit-object-type"
+                  value={filters.object_type}
+                  onChange={(event) => choose("object_type", event.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {options.objectTypes.map((type) => (
+                    <option key={type} value={type}>
+                      {objectTypeLabel(type)}
+                    </option>
+                  ))}
+                  {!knownType ? <option value={filters.object_type}>{filters.object_type}</option> : null}
+                </Select>
+              </Field>
+              <Field label="uid del objeto" htmlFor="audit-object-uid">
+                <Input
+                  id="audit-object-uid"
+                  value={filters.object_uid}
+                  placeholder="Exacto, por ejemplo log-0001"
+                  onChange={(event) => update("object_uid", event.target.value)}
+                />
+              </Field>
+              <Field label="ID de correlación" htmlFor="audit-correlation">
+                <Input
+                  id="audit-correlation"
+                  value={filters.correlation_id}
+                  onChange={(event) => update("correlation_id", event.target.value)}
+                />
+              </Field>
+            </div>
+            <div className={audit.filterRow}>
+              <Field label="Desde" htmlFor="audit-start">
+                <Input
+                  id="audit-start"
+                  type="datetime-local"
+                  value={filters.start}
+                  onChange={(event) => update("start", event.target.value)}
+                />
+              </Field>
+              <Field label="Hasta" htmlFor="audit-end">
+                <Input
+                  id="audit-end"
+                  type="datetime-local"
+                  value={filters.end}
+                  onChange={(event) => update("end", event.target.value)}
+                />
+              </Field>
+              <div className={audit.filterButtons}>
+                <Button type="submit" variant="primary" disabled={events.loading}>
+                  {events.loading ? "Buscando…" : "Buscar"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </form>
+
+      <section className={audit.results} aria-labelledby="audit-results-title">
+        <div className={audit.resultsHead}>
+          <h2 id="audit-results-title">
+            {events.loading && !events.data
+              ? "Buscando…"
+              : events.data
+                ? `${rows.length} ${rows.length === 1 ? "evento" : "eventos"}${events.data.next_cursor ? " más recientes" : ""}`
+                : "Eventos"}
+          </h2>
+          <div className={audit.resultsTools}>
+            <span className={styles.faint} aria-live="polite">
+              {liveStatus()}
+            </span>
             <label className={audit.autoRefresh}>
               <input
                 type="checkbox"
@@ -271,16 +372,9 @@ export default function AuditPage() {
               />
               Actualizar automáticamente
             </label>
-            <span className={styles.faint} aria-live="polite">
-              {liveStatus()}
-            </span>
           </div>
-        </form>
-      </Card>
-
-      <Card>
-        <Section title="Eventos">
-          {events.loading ? (
+        </div>
+          {events.loading && !events.data ? (
             <Spinner />
           ) : (
             <div className={styles.tableWrap}>
@@ -289,11 +383,11 @@ export default function AuditPage() {
                   <tr>
                     <th>Fecha</th>
                     <th>Cuenta</th>
-                    <th>Canal</th>
+                    <th className={audit.optional}>Canal</th>
                     <th>Acción</th>
-                    <th>Objeto</th>
+                    <th className={audit.optional}>Objeto</th>
                     <th>Resultado</th>
-                    <th>Código</th>
+                    <th className={audit.optional}>Código</th>
                     <th>
                       <span className={styles.faint}>Detalle</span>
                     </th>
@@ -320,10 +414,14 @@ export default function AuditPage() {
                       return (
                         <Fragment key={event.id}>
                           <tr className={rowClass}>
-                            <td className={styles.numeric}>{formatDateTime(event.occurred_at)}</td>
-                            <td className={styles.wrap}>{event.actor_name}</td>
-                            <td>{event.channel === "wmls" ? "WITSML" : event.channel === "admin" ? "Panel" : event.channel}</td>
+                            <td className={[styles.numeric, audit.dateCell].join(" ")}>{formatDateTime(event.occurred_at)}</td>
+                            <td className={styles.wrap}>
+                              {/* Un correo se corta antes de la arroba y no a mitad del dominio. */}
+                              {event.actor_name.replace("@", "\u200b@")}
+                            </td>
+                            <td className={audit.optional}>{event.channel === "wmls" ? "WITSML" : event.channel === "admin" ? "Panel" : event.channel}</td>
                             <td className={audit.actionCell}>
+                              <span className={audit.actionName}>{actionDisplay(event.action)}</span>
                               <code>
                                 {event.action.split(".").map((part, index) => (
                                   // Permite cortar la acción solo en los puntos.
@@ -338,7 +436,7 @@ export default function AuditPage() {
                                 ))}
                               </code>
                             </td>
-                            <td>
+                            <td className={audit.optional}>
                               {event.object_type ? (
                                 <span className={audit.objectCell}>
                                   {uid ? <code>{uid}</code> : <span className={styles.faint}>sin uid</span>}
@@ -357,7 +455,9 @@ export default function AuditPage() {
                                 label={RESULT_LABELS[event.result] ?? event.result}
                               />
                             </td>
-                            <td className={styles.numeric}>{code ?? <span className={styles.faint}>—</span>}</td>
+                            <td className={[styles.numeric, audit.optional].join(" ")}>
+                              {code ?? <span className={styles.faint}>—</span>}
+                            </td>
                             <td>
                               <Button
                                 size="sm"
@@ -388,7 +488,11 @@ export default function AuditPage() {
                     <QueryEmptyRow
                       colSpan={8}
                       query={events}
-                      empty={path ? "Sin eventos para los filtros indicados." : "Ejecute una búsqueda para consultar la auditoría."}
+                      empty={
+                        activeCount > 0
+                          ? "Ningún evento coincide con estos filtros. Pruebe con menos filtros o un periodo más amplio."
+                          : "Todavía no hay eventos registrados."
+                      }
                     />
                   )}
                 </tbody>
@@ -396,23 +500,21 @@ export default function AuditPage() {
             </div>
           )}
 
-          <div className={styles.actions} style={{ marginTop: "var(--space-4)" }}>
-            <Button size="sm" onClick={previousPage} disabled={history.length === 0 || events.loading}>
-              Anterior
-            </Button>
-            <Button
-              size="sm"
-              onClick={nextPage}
-              disabled={!events.data?.next_cursor || events.loading}
-            >
-              Siguiente
-            </Button>
-            <span className={styles.faint}>
-              {events.data?.next_cursor ? "Hay más resultados." : "Fin de los resultados."}
-            </span>
-          </div>
-        </Section>
-      </Card>
+          {paged ? (
+            <div className={audit.pager}>
+              <Button size="sm" onClick={previousPage} disabled={history.length === 0 || events.loading}>
+                Más recientes
+              </Button>
+              <Button size="sm" onClick={nextPage} disabled={!events.data?.next_cursor || events.loading}>
+                Más antiguos
+              </Button>
+              <span className={styles.faint}>
+                {history.length > 0 ? `Página ${history.length + 1}` : "Página 1"}
+                {events.data?.next_cursor ? "" : " (la última)"}
+              </span>
+            </div>
+          ) : null}
+      </section>
 
       {exporting ? (
         <AuditExportDialog

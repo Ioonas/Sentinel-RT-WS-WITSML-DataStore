@@ -458,6 +458,11 @@ class AuditActorView(BaseModel):
     last_event_at: datetime
 
 
+class AuditActionView(BaseModel):
+    action: str
+    events: int
+
+
 class MailOutboxView(BaseModel):
     # Sin cuerpo: las invitaciones y recuperaciones llevan tokens.
     id: str

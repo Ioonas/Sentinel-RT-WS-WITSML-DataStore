@@ -160,6 +160,9 @@ export default function ObjectsPage() {
   }
 
   const hasFilters = FILTER_KEYS.some((key) => key !== "type" && params.get(key)) || type !== "all";
+  // Filtros de lista que no son la búsqueda ni el tipo: en móvil se pliegan tras un botón.
+  const listFilters = ["owner", "well", "wellbore", "growing"].filter((key) => params.get(key)).length;
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Escape cierra el detalle, salvo que haya un diálogo encima.
   useEffect(() => {
@@ -314,7 +317,17 @@ export default function ObjectsPage() {
           </div>
         </div>
 
-        <div className={css.filterRow}>
+        <Button
+          variant="ghost"
+          className={css.filtersToggle}
+          aria-expanded={filtersOpen}
+          aria-controls="object-list-filters"
+          onClick={() => setFiltersOpen((value) => !value)}
+        >
+          {filtersOpen ? "Ocultar filtros" : listFilters > 0 ? `Filtros (${listFilters})` : "Filtros"}
+        </Button>
+
+        <div id="object-list-filters" className={css.filterRow} data-open={filtersOpen || undefined}>
           {!linked ? (
             <Field label="Cuenta dueña" htmlFor="filter-owner">
               <Select
@@ -500,7 +513,7 @@ export default function ObjectsPage() {
                               ) : null}
                             </div>
                           ) : (
-                            <span className={styles.faint}>Raíz de la jerarquía</span>
+                            <span className={styles.faint} title="Los pozos no dependen de otro objeto">—</span>
                           )}
                         </td>
                       ) : null}

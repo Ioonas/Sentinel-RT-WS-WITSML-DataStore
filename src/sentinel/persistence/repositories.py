@@ -996,7 +996,15 @@ class SqlAlchemyAuditRepository:
         if actor:
             stmt = stmt.where(AuditEventRow.actor_name == actor)
         if action:
-            stmt = stmt.where(AuditEventRow.action == action)
+            # Una acción completa ("wmls.GetFromStore.log") o solo su operación
+            # ("wmls.GetFromStore"), que abarca todos los tipos de objeto.
+            prefix = action.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            stmt = stmt.where(
+                or_(
+                    AuditEventRow.action == action,
+                    AuditEventRow.action.like(f"{prefix}.%", escape="\\"),
+                )
+            )
         if object_type:
             stmt = stmt.where(AuditEventRow.object_type == object_type)
         if object_uid:
@@ -1039,6 +1047,17 @@ class SqlAlchemyAuditRepository:
             )
             for name, channels, count, last in rows
         ]
+
+    async def actions(self, limit: int = 500) -> list[tuple[str, int]]:
+        """Acciones registradas y cuántos eventos tiene cada una."""
+        stmt = (
+            select(AuditEventRow.action, func.count(AuditEventRow.id))
+            .group_by(AuditEventRow.action)
+            .order_by(AuditEventRow.action)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(action, int(count)) for action, count in rows]
 
     @staticmethod
     def _to_event(row: AuditEventRow) -> AuditEvent:

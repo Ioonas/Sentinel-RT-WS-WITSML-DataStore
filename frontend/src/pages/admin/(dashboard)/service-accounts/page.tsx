@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import {
   Alert,
   Button,
-  Card,
+
   Field,
   Input,
   PageHeader,
@@ -32,7 +32,7 @@ import {
   type WebAccessListView,
   type WebAccessUserView,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, relativeTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import { grantSummary, roleLabel, SERVICE_ROLES } from "@/lib/labels";
 import styles from "../dashboard.module.css";
@@ -733,7 +733,7 @@ export default function ServiceAccountsPage() {
         </Alert>
       ) : null}
 
-      <Card>
+      <section className={views.listBlock}>
         <div className={styles.stack}>
           <div className={views.toolbar}>
             <h2>
@@ -831,7 +831,13 @@ export default function ServiceAccountsPage() {
                           </td>
                           <td data-label="Último uso">
                             <span className={views.cellText}>
-                              {account.last_used_at ? formatDateTime(account.last_used_at) : "Nunca"}
+                              {account.last_used_at ? (
+                                <time dateTime={account.last_used_at} title={formatDateTime(account.last_used_at)}>
+                                  {relativeTime(account.last_used_at)}
+                                </time>
+                              ) : (
+                                "Nunca"
+                              )}
                             </span>
                           </td>
                           <td className={views.actionsCell}>
@@ -874,7 +880,7 @@ export default function ServiceAccountsPage() {
             </div>
           )}
         </div>
-      </Card>
+      </section>
 
       {creating ? (
         <ModalDialog titleId="create-account-title" wide busy={busy} onClose={() => setCreating(false)}>

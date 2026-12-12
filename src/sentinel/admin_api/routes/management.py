@@ -31,6 +31,7 @@ from sentinel.admin_api.deps import (
 from sentinel.admin_api.schemas import (
     AccessView,
     AdminUserUpdate,
+    AuditActionView,
     AuditActorView,
     AuditEventView,
     AuditPage,
@@ -1136,6 +1137,18 @@ async def list_audit_actors(
             last_event_at=actor.last_event_at,
         )
         for actor in actors
+    ]
+
+
+@router.get("/audit-events/actions", response_model=list[AuditActionView])
+async def list_audit_actions(
+    _: AuthContext = Depends(require_permission(AdminPermission.AUDIT_READ)),
+    services: RequestServices = Depends(get_services),
+) -> list[AuditActionView]:
+    """Acciones que aparecen en la auditoría, para ofrecerlas como filtro."""
+    return [
+        AuditActionView(action=action, events=events)
+        for action, events in await services.audit.actions()
     ]
 
 

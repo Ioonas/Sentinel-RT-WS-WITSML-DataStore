@@ -1,53 +1,14 @@
 import { Link } from "@/components/navigation";
 import { Alert, Button, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { Section } from "@/components/dashboard";
-import { type DependencyHealth, type ServerConfigView, type SessionView } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { type AuditPage, type DependencyHealth, type ServerConfigView, type SessionView } from "@/lib/api";
+import { formatDateTime, relativeTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import { healthLabel } from "@/lib/labels";
 import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
 import views from "../views.module.css";
-
-/** Cada acceso solo aparece si la sesión puede abrir esa sección. */
-const QUICK_LINKS = [
-  {
-    href: "/admin/objects",
-    label: "Objetos WITSML",
-    text: "Buscar pozos, registros y trayectorias, y ver de qué cuenta son.",
-    permission: "admin.objects.read",
-  },
-  {
-    href: "/admin/service-accounts",
-    label: "Cuentas de servicio",
-    text: "Credenciales y permisos de los programas que usan la API WITSML.",
-    permission: "admin.identities.write",
-  },
-  {
-    href: "/admin/admin-users",
-    label: "Usuarios",
-    text: "Invitar personas al panel y asignar su rol.",
-    permission: "admin.identities.write",
-  },
-  {
-    href: "/admin/audit",
-    label: "Auditoría",
-    text: "Qué hizo cada cuenta y cuándo; exportar por cuenta.",
-    permission: "admin.audit.read",
-  },
-  {
-    href: "/admin/access",
-    label: "Roles y acceso",
-    text: "Qué puede hacer cada rol y cada identidad.",
-    permission: "admin.roles.read",
-  },
-  {
-    href: "/admin/server-configuration",
-    label: "Configuración",
-    text: "Contacto público, límites WITSML, correo y reinicio de servicios.",
-    permission: null,
-  },
-] as const;
+import { describeEvent } from "../audit/auditLabels";
 
 /** Nombre y propósito de cada dependencia que reporta /health/dependencies. */
 const DEPENDENCIES: Record<string, { label: string; text: string }> = {
@@ -83,15 +44,21 @@ export default function OverviewPage() {
   const canConfig = can(profile.data, "admin.config.write");
   const health = useApiQuery<DependencyHealth>(canHealth ? "/health/dependencies" : null);
 
+  const canAudit = can(profile.data, "admin.audit.read");
+  // Rechazos y errores recientes: dos consultas pequeñas, porque el filtro admite un solo resultado.
+  const denied = useApiQuery<AuditPage>(canAudit ? "/audit-events?result=denied&limit=5" : null);
+  const failed = useApiQuery<AuditPage>(canAudit ? "/audit-events?result=error&limit=5" : null);
+  const problems = [...(denied.data?.items ?? []), ...(failed.data?.items ?? [])]
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 5);
+
   const user = profile.data?.user;
-  const links = QUICK_LINKS.filter((item) => item.permission === null || can(profile.data, item.permission));
-  const overall = health.data ? healthLabel(health.data.status) : null;
 
   return (
     <div className={styles.stack}>
       <PageHeader
         title={user ? `Hola, ${user.display_name}` : "Resumen"}
-        description="Estado del DataStore y accesos a las tareas habituales."
+        description="Estado del DataStore y lo último que pide atención."
       />
 
       {config.error ? <Alert>{config.error.message}</Alert> : null}
@@ -104,12 +71,9 @@ export default function OverviewPage() {
               health.data ? "Comprobación en vivo de cada parte del servicio." : "Comprobando cada parte del servicio…"
             }
             actions={
-              <>
-                {overall ? <StatusBadge status={overall.tone} label={overall.label} /> : null}
-                <Button size="sm" variant="ghost" onClick={health.reload} disabled={health.loading}>
-                  {health.loading ? "Comprobando…" : "Comprobar de nuevo"}
-                </Button>
-              </>
+              <Button size="sm" variant="ghost" onClick={health.reload} disabled={health.loading}>
+                {health.loading ? "Comprobando…" : "Comprobar de nuevo"}
+              </Button>
             }
           >
             {health.error ? (
@@ -191,20 +155,45 @@ export default function OverviewPage() {
         </Card>
       </div>
 
-      {links.length > 0 ? (
-        <section aria-labelledby="quick-links">
-          <h2 id="quick-links" className={views.blockTitle}>
-            Ir a
-          </h2>
-          <div className={views.linkGrid}>
-            {links.map((item) => (
-              <Link key={item.href} className={views.linkCard} href={item.href}>
-                <strong>{item.label}</strong>
-                <span>{item.text}</span>
+      {canAudit ? (
+        <Card>
+          <Section
+            title="Rechazos y errores recientes"
+            description="Operaciones que el servidor negó o no pudo completar."
+            actions={
+              <Link className={views.textLink} href="/admin/audit?result=denied">
+                Ver en auditoría
               </Link>
-            ))}
-          </div>
-        </section>
+            }
+          >
+            {denied.error || failed.error ? (
+              <Alert tone="warn">{(denied.error ?? failed.error)?.message}</Alert>
+            ) : !denied.data || !failed.data ? (
+              <p className={styles.muted}>Consultando…</p>
+            ) : problems.length === 0 ? (
+              <p className={styles.muted}>Ninguno. Todas las operaciones registradas se completaron.</p>
+            ) : (
+              <ul className={views.problemList}>
+                {problems.map((event) => (
+                  <li key={event.id} data-result={event.result}>
+                    <StatusBadge
+                      status={event.result === "error" ? "danger" : "warn"}
+                      label={event.result === "error" ? "Error" : "Denegado"}
+                    />
+                    <span className={views.problemText}>{describeEvent(event)}</span>
+                    <time
+                      className={views.problemTime}
+                      dateTime={event.occurred_at}
+                      title={formatDateTime(event.occurred_at)}
+                    >
+                      {relativeTime(event.occurred_at)}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </Card>
       ) : null}
     </div>
   );

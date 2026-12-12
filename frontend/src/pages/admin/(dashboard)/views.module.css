@@ -508,3 +508,59 @@ table.fixedTable td {
 .grantNotice {
   margin-block: var(--space-2) var(--space-3);
 }
+
+/* Lista principal de una vista: encabezado con conteo y tabla, sin tarjeta alrededor
+   (la tabla ya tiene su borde; una tarjeta encima la duplicaba). */
+.listBlock {
+  display: flex;
+  flex-direction: column;
+}
+
+.listBlock > div {
+  gap: var(--space-3);
+}
+
+/* ---------- Rechazos y errores recientes (Resumen) ---------- */
+
+.problemList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.problemList li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.problemList li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.problemText {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.problemTime {
+  color: var(--color-text-faint);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .problemList li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .problemTime {
+    grid-column: 2;
+  }
+}
