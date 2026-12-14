@@ -35,7 +35,11 @@
   `compressionMethod`,
   `intervalRangeInclusion`; `AddToStore`/`UpdateInStore` → `compressionMethod`;
   `DeleteFromStore` → `cascadedDelete`. Cualquier otro keyword devuelve `-440`
-  en lugar de ignorarse.
+  en lugar de ignorarse. La lista coincide con el Store API 1.4.1.1 (§6.3.2,
+  §6.4.2, §6.5.2, §6.6.2.1 y §6.7.2).
+- `requestPrivateGroupOnly` (§6.6.2.1): con `true`, `GetFromStore` devuelve
+  solo objetos con `commonData/privateGroupOnly=true`; con `false` o sin el
+  keyword, los excluye.
 - `returnElements=requested` es el valor por defecto del API: la respuesta de
   `GetFromStore` contiene solo los elementos y atributos escritos en la
   plantilla de consulta, más `name`/`nameWell`/`nameWellbore` para conservar la

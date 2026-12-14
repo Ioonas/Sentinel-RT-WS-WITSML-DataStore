@@ -235,7 +235,10 @@ class WitsmlStoreService:
             )
             now = self._clock.now()
             for record in records:
-                if private_only and not xd.is_private_group_only(record.xml):
+                # Store API §6.6.2.1: sin requestPrivateGroupOnly=true las
+                # consultas no devuelven objetos de grupo privado; con true,
+                # devuelven solo esos.
+                if xd.is_private_group_only(record.xml) != private_only:
                     continue
                 if query.object_growing is not None:
                     actual = (
@@ -1843,7 +1846,7 @@ class WitsmlStoreService:
         """Interpreta ``requestPrivateGroupOnly`` (Store API §6.6.2.1).
 
         ``true`` devuelve solo objetos con ``commonData/privateGroupOnly=true``;
-        ``false`` o la ausencia del keyword no filtran. Otro valor es ``-441``.
+        ``false`` o la ausencia del keyword los excluyen. Otro valor es ``-441``.
         """
         if value is None:
             return False

@@ -284,9 +284,9 @@ async def test_d5_request_private_group_only(admin_client: AsyncClient, csrf: st
         await _add(admin_client, secret, "well", _well_private(uid, private))
 
     assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=true") == ["w-priv"]
-    todos = ["w-none", "w-priv", "w-pub"]
-    assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=false") == todos
-    assert await _well_uids(admin_client, secret, "") == todos
+    publicos = ["w-none", "w-pub"]
+    assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=false") == publicos
+    assert await _well_uids(admin_client, secret, "") == publicos
     assert await _well_uids(
         admin_client, secret, "dataVersion=1.4.1.1&requestPrivateGroupOnly=TRUE"
     ) == ["w-priv"]
