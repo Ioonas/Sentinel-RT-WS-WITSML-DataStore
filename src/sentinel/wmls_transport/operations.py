@@ -37,6 +37,7 @@ OPTION_KEYWORDS: dict[str, frozenset[str]] = {
             "maxReturnNodes",
             "requestLatestValues",
             "requestObjectSelectionCapability",
+            "requestPrivateGroupOnly",
             "compressionMethod",
             "intervalRangeInclusion",
         }

@@ -204,6 +204,7 @@ class WitsmlStoreService:
             raise WitsmlError(WmlsCode.INVALID_OPTION_FOR_GROWING_ONLY)
         if mode == "latest-change-only":
             raise WitsmlError(WmlsCode.INVALID_OPTION_FOR_CHANGELOG)
+        private_only = self._private_group_only(options.request_private_group_only)
         queries = xd.parse_queries(query_xml, object_type)
         config = await self._config.get()
         container = xd.new_container(object_type)
@@ -234,6 +235,8 @@ class WitsmlStoreService:
             )
             now = self._clock.now()
             for record in records:
+                if private_only and not xd.is_private_group_only(record.xml):
+                    continue
                 if query.object_growing is not None:
                     actual = (
                         record.growing_until is not None
@@ -1834,6 +1837,23 @@ class WitsmlStoreService:
             code=int(WmlsCode.SUCCESS),
             supp_msg=xd.make_supp_msg([], [f"{total} object(s) deleted."]),
         )
+
+    @staticmethod
+    def _private_group_only(value: str | None) -> bool:
+        """Interpreta ``requestPrivateGroupOnly`` (Store API §6.6.2.1).
+
+        ``true`` devuelve solo objetos con ``commonData/privateGroupOnly=true``;
+        ``false`` o la ausencia del keyword no filtran. Otro valor es ``-441``.
+        """
+        if value is None:
+            return False
+        normalized = value.strip().lower()
+        if normalized not in ("true", "false"):
+            raise WitsmlError(
+                WmlsCode.INVALID_KEYWORD_VALUE,
+                f"requestPrivateGroupOnly debe ser true o false: {value}",
+            )
+        return normalized == "true"
 
     async def _delete_trajectory_stations(
         self, record: TrajectoryRecord, station_nodes: list[etree._Element]

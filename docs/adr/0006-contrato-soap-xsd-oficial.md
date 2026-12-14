@@ -31,7 +31,8 @@
 - Cada función acepta solo sus keywords de `OptionsIn` (más `dataVersion`, que
   se tolera en todas): `GetCap` → `dataVersion`; `GetFromStore` →
   `returnElements`, `maxReturnNodes`, `requestLatestValues`,
-  `requestObjectSelectionCapability`, `compressionMethod`,
+  `requestObjectSelectionCapability`, `requestPrivateGroupOnly`,
+  `compressionMethod`,
   `intervalRangeInclusion`; `AddToStore`/`UpdateInStore` → `compressionMethod`;
   `DeleteFromStore` → `cascadedDelete`. Cualquier otro keyword devuelve `-440`
   en lugar de ignorarse.

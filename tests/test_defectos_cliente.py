@@ -249,3 +249,47 @@ async def test_d4_keyword_desconocido(admin_client: AsyncClient, csrf: str) -> N
         },
     )
     assert result(valid) == SUCCESS, valid.text
+
+
+def _well_private(uid: str, private: bool | None) -> str:
+    common = (
+        ""
+        if private is None
+        else f"<commonData><privateGroupOnly>{str(private).lower()}</privateGroupOnly></commonData>"
+    )
+    return (
+        f'<wells xmlns="{WITSML_NS}" version="1.4.1.1">'
+        f'<well uid="{uid}"><name>{uid}</name><timeZone>Z</timeZone>{common}</well></wells>'
+    )
+
+
+async def _well_uids(client: AsyncClient, secret: str, options: str) -> int | list[str]:
+    query = f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid=""/></wells>'
+    response = await soap(
+        client,
+        "WMLS_GetFromStore",
+        secret,
+        {"WMLtypeIn": "well", "QueryIn": query, "OptionsIn": options},
+    )
+    code = result(response)
+    if code != SUCCESS:
+        return code
+    xml_out = field(response, "XMLout")
+    return sorted(part.split('"', 1)[0] for part in xml_out.split('<well uid="')[1:])
+
+
+async def test_d5_request_private_group_only(admin_client: AsyncClient, csrf: str) -> None:
+    secret = await create_writer(admin_client, csrf)
+    for uid, private in (("w-priv", True), ("w-pub", False), ("w-none", None)):
+        await _add(admin_client, secret, "well", _well_private(uid, private))
+
+    assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=true") == ["w-priv"]
+    todos = ["w-none", "w-priv", "w-pub"]
+    assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=false") == todos
+    assert await _well_uids(admin_client, secret, "") == todos
+    assert await _well_uids(
+        admin_client, secret, "dataVersion=1.4.1.1&requestPrivateGroupOnly=TRUE"
+    ) == ["w-priv"]
+    assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=si") == int(
+        WmlsCode.INVALID_KEYWORD_VALUE
+    )

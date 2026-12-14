@@ -549,6 +549,8 @@ class QueryOptions:
     max_return_nodes: int | None = None
     request_object_selection: bool = False
     cascaded_delete: bool = False
+    #: Valor crudo de ``requestPrivateGroupOnly``; el servicio lo valida.
+    request_private_group_only: str | None = None
 
 
 def option_value(options: str | None, name: str) -> str | None:
@@ -617,7 +619,21 @@ def parse_options(options_xml: str | None) -> QueryOptions:
         cascaded_delete=str(cascaded).strip().lower() == "true"
         if cascaded is not None
         else False,
+        request_private_group_only=option_value(
+            options_xml, "requestPrivateGroupOnly"
+        ),
     )
+
+
+def is_private_group_only(xml: str) -> bool:
+    """Indica si el objeto guardado tiene ``commonData/privateGroupOnly=true``."""
+    if "privateGroupOnly" not in xml:
+        return False
+    from sentinel.xml_schema.parser import parse_xml
+
+    common = child(parse_xml(xml), "commonData")
+    flag = child(common, "privateGroupOnly") if common is not None else None
+    return flag is not None and (flag.text or "").strip().lower() in ("true", "1")
 
 
 _TRAJECTORY_PLURALS = frozenset({"trajectorys", "trajectories"})
