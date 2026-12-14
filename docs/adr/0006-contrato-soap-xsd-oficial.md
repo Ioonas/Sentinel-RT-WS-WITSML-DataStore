@@ -26,7 +26,15 @@
 - `OptionsIn` se interpreta como
   `application/x-www-form-urlencoded` (`dataVersion=1.4.1.1&returnElements=...`)
   y, por compatibilidad, como XML legado. Un `dataVersion` presente distinto de
-  `1.4.1.1` devuelve `-423`; su ausencia se tolera.
+  `1.4.1.1` devuelve `-423`. `GetCap` exige `dataVersion` y sin él devuelve
+  `-424`, como pide el Store API; en las demás funciones su ausencia se tolera.
+- Cada función acepta solo sus keywords de `OptionsIn` (más `dataVersion`, que
+  se tolera en todas): `GetCap` → `dataVersion`; `GetFromStore` →
+  `returnElements`, `maxReturnNodes`, `requestLatestValues`,
+  `requestObjectSelectionCapability`, `compressionMethod`,
+  `intervalRangeInclusion`; `AddToStore`/`UpdateInStore` → `compressionMethod`;
+  `DeleteFromStore` → `cascadedDelete`. Cualquier otro keyword devuelve `-440`
+  en lugar de ignorarse.
 - `returnElements=requested` es el valor por defecto del API: la respuesta de
   `GetFromStore` contiene solo los elementos y atributos escritos en la
   plantilla de consulta, más `name`/`nameWell`/`nameWellbore` para conservar la
@@ -60,8 +68,9 @@
   revisar los ADR; no se parchean los XSD.
 - La suite oficial `wPCTT1.1-t1.0-s1.0` se ejecuta contra este contrato; la
   evidencia y los hashes se archivan en `certification/README.md`.
-- Queda pendiente decidir, con el Test Plan, si `GetCap` sin `dataVersion` debe
-  devolver `-423`; hasta entonces se mantiene la tolerancia documentada.
+- `GetCap` sin `dataVersion` devuelve `-424` (decisión del 14/12/2026, defecto
+  D-3 del cliente). Todas las llamadas a `GetCap` de wPCTT envían
+  `dataVersion`, así que el cambio no afecta a la suite.
 - La certificación Energistics y los trámites comerciales quedan fuera del
   alcance de desarrollo.
 

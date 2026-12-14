@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from sentinel.admin_api import deps as admin_deps
 from sentinel.admin_api.app import create_app
 from sentinel.bootstrap.container import Container
 from sentinel.bootstrap.settings import Settings
@@ -46,6 +47,9 @@ def test_settings() -> Settings:
 @pytest_asyncio.fixture
 async def container() -> AsyncIterator[Container]:
     resolved = test_settings()
+    # El límite de intentos vive en memoria del proceso; cada prueba arranca con
+    # el contador vacío para que la cantidad de pruebas no dispare el 429.
+    admin_deps._attempts.clear()
     # En pruebas no se abre conexión SMTP real; el setup usa una comprobación simulada.
     instance = Container(resolved, smtp_check=lambda: None)
     async with instance.engine.begin() as connection:

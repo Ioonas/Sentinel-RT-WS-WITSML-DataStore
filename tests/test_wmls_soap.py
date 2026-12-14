@@ -166,7 +166,7 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
         admin_client,
         "WMLS_GetCap",
         secret,
-        {"OptionsIn": "dataVersion=1.4.1.1&returnElements=all"},
+        {"OptionsIn": "dataVersion=1.4.1.1"},
     )
     assert result(capabilities) == 1
     capabilities_root = etree.fromstring(field(capabilities, "CapabilitiesOut").encode())
@@ -624,8 +624,9 @@ async def test_get_cap_data_version_contract(
 ) -> None:
     secret = await create_writer(admin_client, csrf)
 
+    # Store API 1.4.1.1: GetCap exige dataVersion (D-3).
     absent = await soap(admin_client, "WMLS_GetCap", secret, {"OptionsIn": ""})
-    assert result(absent) == 1
+    assert result(absent) == -424
 
     invalid = await soap(
         admin_client,

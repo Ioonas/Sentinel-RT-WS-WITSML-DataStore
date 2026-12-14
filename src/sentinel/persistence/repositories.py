@@ -444,22 +444,29 @@ class SqlAlchemyLogRepository:
         stmt: Any,
         start: datetime | Decimal | None,
         end: datetime | Decimal | None,
+        decreasing: bool = False,
     ) -> Any:
+        """Filtra filas por rango de índice (Store API, consulta de subconjunto).
+
+        Con ambos extremos el rango es cerrado. Con uno solo, el rango queda
+        abierto hacia el otro lado en el sentido del log: ``startIndex`` sin
+        ``endIndex`` pide desde ese índice hasta el final, y ``endIndex`` sin
+        ``startIndex`` desde el principio hasta ese índice. En un log
+        decreciente "hacia el final" significa hacia índices menores.
+        """
         if start is None and end is None:
             return stmt
-        if isinstance(start, datetime) or isinstance(end, datetime):
+        column = (
+            LogSampleRow.index_time
+            if isinstance(start, datetime) or isinstance(end, datetime)
+            else LogSampleRow.index_value
+        )
+        if start is not None and end is not None:
             lo, hi = self._ordered(start, end)
-            if lo is not None:
-                stmt = stmt.where(LogSampleRow.index_time >= lo)
-            if hi is not None:
-                stmt = stmt.where(LogSampleRow.index_time <= hi)
-        else:
-            lo, hi = self._ordered(start, end)
-            if lo is not None:
-                stmt = stmt.where(LogSampleRow.index_value >= lo)
-            if hi is not None:
-                stmt = stmt.where(LogSampleRow.index_value <= hi)
-        return stmt
+            return stmt.where(column >= lo).where(column <= hi)
+        if start is not None:
+            return stmt.where(column <= start if decreasing else column >= start)
+        return stmt.where(column >= end if decreasing else column <= end)
 
     async def list_samples(
         self,
@@ -467,6 +474,7 @@ class SqlAlchemyLogRepository:
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
         latest: int | None = None,
         limit: int | None = None,
     ) -> list[LogSample]:
@@ -479,7 +487,7 @@ class SqlAlchemyLogRepository:
             rows = list((await self._session.scalars(stmt)).all())
             rows.reverse()
             return [self._to_sample(row) for row in rows]
-        stmt = self._range_conditions(stmt, start, end)
+        stmt = self._range_conditions(stmt, start, end, decreasing)
         stmt = stmt.order_by(LogSampleRow.sample_order)
         if limit is not None:
             stmt = stmt.limit(limit)
@@ -492,6 +500,7 @@ class SqlAlchemyLogRepository:
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
     ) -> int:
         log_id = await self._log_id(log_uid)
         if log_id is None:
@@ -499,7 +508,7 @@ class SqlAlchemyLogRepository:
         stmt = select(func.count(LogSampleRow.id)).where(
             LogSampleRow.log_id == log_id
         )
-        stmt = self._range_conditions(stmt, start, end)
+        stmt = self._range_conditions(stmt, start, end, decreasing)
         return int(await self._session.scalar(stmt) or 0)
 
     async def sample_range(
@@ -533,12 +542,13 @@ class SqlAlchemyLogRepository:
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
     ) -> int:
         log_id = await self._log_id(log_uid)
         if log_id is None:
             return 0
         stmt = delete(LogSampleRow).where(LogSampleRow.log_id == log_id)
-        stmt = self._range_conditions(stmt, start, end)
+        stmt = self._range_conditions(stmt, start, end, decreasing)
         result = await self._session.execute(stmt)
         await self._session.flush()
         return int(result.rowcount or 0)
@@ -550,12 +560,13 @@ class SqlAlchemyLogRepository:
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
     ) -> int:
         log_id = await self._log_id(log_uid)
         if log_id is None:
             return 0
         stmt = select(LogSampleRow).where(LogSampleRow.log_id == log_id)
-        stmt = self._range_conditions(stmt, start, end)
+        stmt = self._range_conditions(stmt, start, end, decreasing)
         rows = (await self._session.scalars(stmt)).all()
         changed = 0
         for row in rows:

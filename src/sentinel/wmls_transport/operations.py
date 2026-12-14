@@ -10,7 +10,7 @@ from sentinel.shared.errors import ValidationError
 from sentinel.witsml_application.domain.codes import WmlsCode
 from sentinel.witsml_application.domain.errors import WitsmlError
 from sentinel.witsml_application.service import WitsmlStoreService
-from sentinel.xml_schema.documents import option_value
+from sentinel.xml_schema.documents import option_names, option_value
 
 SUPPORTED_OPERATIONS = frozenset(
     {
@@ -23,6 +23,28 @@ SUPPORTED_OPERATIONS = frozenset(
         "WMLS_DeleteFromStore",
     }
 )
+
+
+#: Keywords de ``OptionsIn`` que reconoce cada función (Store API 1.4.1.1).
+#: ``dataVersion`` solo es obligatorio en ``GetCap``; en las demás funciones se
+#: tolera por compatibilidad y, si llega, se valida igual (ADR 0006).
+OPTION_KEYWORDS: dict[str, frozenset[str]] = {
+    "WMLS_GetCap": frozenset({"dataVersion"}),
+    "WMLS_GetFromStore": frozenset(
+        {
+            "dataVersion",
+            "returnElements",
+            "maxReturnNodes",
+            "requestLatestValues",
+            "requestObjectSelectionCapability",
+            "compressionMethod",
+            "intervalRangeInclusion",
+        }
+    ),
+    "WMLS_AddToStore": frozenset({"dataVersion", "compressionMethod"}),
+    "WMLS_UpdateInStore": frozenset({"dataVersion", "compressionMethod"}),
+    "WMLS_DeleteFromStore": frozenset({"dataVersion", "cascadedDelete"}),
+}
 
 
 async def execute(
@@ -74,8 +96,10 @@ async def _execute(
     if operation == "WMLS_GetVersion":
         return {"Result": await service.get_version()}
 
+    _validate_option_keywords(operation, parameters.get("OptionsIn", ""))
+
     if operation == "WMLS_GetCap":
-        _validate_data_version(parameters.get("OptionsIn", ""))
+        _validate_data_version(parameters.get("OptionsIn", ""), required=True)
         return {
             "CapabilitiesOut": await service.get_capabilities(),
             "SuppMsgOut": "",
@@ -166,9 +190,34 @@ async def _execute(
     )
 
 
-def _validate_data_version(options: str) -> None:
+def _validate_option_keywords(operation: str, options: str | None) -> None:
+    """Rechaza con ``-440`` los keywords que la función no reconoce.
+
+    Un keyword mal escrito (``returnElement``) o propio de otra función
+    (``cascadedDelete`` en ``GetFromStore``) se ignoraba en silencio y el
+    cliente recibía una respuesta distinta de la que pidió.
+    """
+    allowed = OPTION_KEYWORDS.get(operation)
+    if allowed is None:
+        return
+    unknown = [name for name in option_names(options) if name not in allowed]
+    if unknown:
+        raise WitsmlError(
+            WmlsCode.KEYWORD_NOT_SUPPORTED_BY_FUNCTION,
+            f"{operation} no reconoce el keyword de OptionsIn: "
+            + ", ".join(sorted(set(unknown)))
+            + ". Keywords admitidos: "
+            + ", ".join(sorted(allowed))
+            + ".",
+        )
+
+
+def _validate_data_version(options: str, *, required: bool = False) -> None:
     normalized = _normalize_version(option_value(options, "dataVersion"))
     if normalized is None:
+        if required:
+            # Store API 1.4.1.1: GetCap exige dataVersion (-424).
+            raise WitsmlError(WmlsCode.MISSING_DATA_VERSION)
         return
     if normalized != SCHEMA_VERSION:
         raise WitsmlError(

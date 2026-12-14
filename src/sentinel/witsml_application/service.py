@@ -373,15 +373,20 @@ class WitsmlStoreService:
                     samples = samples[:allowed]
                     truncated = True
             elif wants_data:
+                decreasing = record.direction == "decreasing"
                 samples = await self._logs.list_samples(
                     record.uid,
                     start=query.start_index,
                     end=query.end_index,
+                    decreasing=decreasing,
                     limit=allowed,
                 )
                 if len(samples) >= allowed and allowed > 0:
                     total = await self._logs.count_samples(
-                        record.uid, start=query.start_index, end=query.end_index
+                        record.uid,
+                        start=query.start_index,
+                        end=query.end_index,
+                        decreasing=decreasing,
                     )
                     truncated = total > len(samples)
             else:
@@ -1718,10 +1723,15 @@ class WitsmlStoreService:
             mudlog_nodes = (
                 xd.mudlog_data_nodes(element) if is_mudlog else []
             )
+            is_trajectory = isinstance(existing, TrajectoryRecord)
+            station_nodes = (
+                xd.children(element, "trajectoryStation") if is_trajectory else []
+            )
             partial = (
                 attribute_changed
                 or (is_log and (curve_mnemonics or has_range))
                 or (is_mudlog and bool(mudlog_nodes))
+                or bool(station_nodes)
             )
 
             if not partial:
@@ -1745,7 +1755,11 @@ class WitsmlStoreService:
                 if curve_mnemonics:
                     for mnemonic in curve_mnemonics:
                         await self._logs.remove_curve_values(
-                            uid, mnemonic, start=start, end=end
+                            uid,
+                            mnemonic,
+                            start=start,
+                            end=end,
+                            decreasing=record.direction == "decreasing",
                         )
                     if not has_range:
                         # Sin rango: se elimina la curva por completo.
@@ -1762,7 +1776,12 @@ class WitsmlStoreService:
                             ):
                                 stored.remove(item)
                 elif has_range:
-                    await self._logs.delete_samples(uid, start=start, end=end)
+                    await self._logs.delete_samples(
+                        uid,
+                        start=start,
+                        end=end,
+                        decreasing=record.direction == "decreasing",
+                    )
                 await self._refresh_log_range(record)
             elif is_mudlog:
                 record = existing  # type: ignore[assignment]
@@ -1779,6 +1798,10 @@ class WitsmlStoreService:
                 record.md_min, record.md_max, record.md_uom = xd.mudlog_md_range(
                     stored
                 )
+            elif station_nodes:
+                record = existing  # type: ignore[assignment]
+                assert isinstance(record, TrajectoryRecord)
+                await self._delete_trajectory_stations(record, station_nodes)
 
             fields = self._fields_for(object_type, stored)
             existing.xml = serialize(stored)
@@ -1811,6 +1834,47 @@ class WitsmlStoreService:
             code=int(WmlsCode.SUCCESS),
             supp_msg=xd.make_supp_msg([], [f"{total} object(s) deleted."]),
         )
+
+    async def _delete_trajectory_stations(
+        self, record: TrajectoryRecord, station_nodes: list[etree._Element]
+    ) -> None:
+        """Borra estaciones concretas sin borrar la trayectoria (Store API).
+
+        Cada ``trajectoryStation`` de la plantilla nombra por ``uid`` la
+        estación a borrar; un nodo sin ``uid`` borra todas las estaciones, igual
+        que los nodos de mudLog. Un ``uid`` que no existe no borra nada.
+        """
+        targets = {
+            (xd.normalize_uid(xd.attr(node, "uid")) or "").lower()
+            for node in station_nodes
+        }
+        stations = await self._trajectories.list_stations(record.uid)
+        if "" in targets:
+            kept: list[TrajectoryStation] = []
+        else:
+            kept = [
+                station
+                for station in stations
+                if (
+                    xd.normalize_uid(xd.attr(parse_xml(station.xml), "uid")) or ""
+                ).lower()
+                not in targets
+            ]
+        if len(kept) == len(stations):
+            return
+        for order, station in enumerate(kept):
+            station.order = order
+        await self._trajectories.replace_stations(record.uid, kept)
+        md_min, md_max = self._md_range(kept)
+        record.md_min = md_min
+        record.md_max = md_max
+        fields = dict(record.fields)
+        for name, value in (("mdMn", md_min), ("mdMx", md_max)):
+            if value is None:
+                fields.pop(name, None)
+            else:
+                fields[name] = xd.format_index_value(value)
+        record.fields = fields
 
     async def _refresh_log_range(self, record: LogRecord) -> None:
         low, high = await self._logs.sample_range(record.uid)

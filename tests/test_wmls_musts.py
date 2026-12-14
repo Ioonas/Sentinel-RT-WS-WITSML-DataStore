@@ -611,7 +611,7 @@ async def test_d15_84_client_compression_is_not_advertised(
         admin_client,
         "WMLS_GetCap",
         secret,
-        {"OptionsIn": "dataVersion=1.4.1.1&returnElements=all"},
+        {"OptionsIn": "dataVersion=1.4.1.1"},
     )
     assert result(capabilities) == 1
     assert "<compressionMethod>" not in field(capabilities, "CapabilitiesOut")

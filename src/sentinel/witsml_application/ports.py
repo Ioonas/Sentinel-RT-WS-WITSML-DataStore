@@ -111,6 +111,7 @@ class LogRepositoryPort(Protocol):
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
         latest: int | None = None,
         limit: int | None = None,
     ) -> list[LogSample]: ...
@@ -121,6 +122,7 @@ class LogRepositoryPort(Protocol):
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
     ) -> int: ...
 
     async def sample_range(
@@ -133,6 +135,7 @@ class LogRepositoryPort(Protocol):
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
     ) -> int: ...
 
     async def remove_curve_values(
@@ -142,6 +145,7 @@ class LogRepositoryPort(Protocol):
         *,
         start: datetime | Decimal | None = None,
         end: datetime | Decimal | None = None,
+        decreasing: bool = False,
     ) -> int: ...
 
     async def upsert_samples(
