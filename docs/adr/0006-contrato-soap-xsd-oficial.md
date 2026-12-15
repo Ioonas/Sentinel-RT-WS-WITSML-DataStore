@@ -79,6 +79,27 @@
 - La certificación Energistics y los trámites comerciales quedan fuera del
   alcance de desarrollo.
 
+## Validaciones de datos de crecimiento (14/12/2026)
+
+- `unitList` debe coincidir con `logCurveInfo/unit` de cada curva que declara
+  unidad (XSD `cs_logData`): `-452` en alta y actualización.
+- La unidad de una curva no se valida contra el diccionario: el Store API §8.2
+  exime de esa regla a la unidad de curva y solo recomienda usarlo. No se añade
+  advertencia en `SuppMsgOut`, porque en `AddToStore` ese campo lleva el uid y
+  muchos clientes lo leen completo.
+- Para condiciones sin valor definido en el Store API, el Apéndice A permite
+  valores propios menores que `-1000`:
+  - `-1056`: filas de `logData` fuera del sentido del log (§6.6.4.3, §14.2.5.1).
+  - `-1057`: curva índice con `typeLogData` de texto o incompatible con
+    `indexType`.
+  - `-1058`: `parameter` o `geologyInterval` de mudLog con `mdTop` mayor que
+    `mdBottom` (misma unidad).
+  - `-1059`: alta de log con filas y sin `logCurveInfo`. Sin filas se acepta,
+    porque el XSD permite `logCurveInfo` con `minOccurs="0"`.
+- `AddToStore`, `UpdateInStore` y `DeleteFromStore` se ejecutan dentro de un
+  punto de guardado: si la operación devuelve error, sus cambios parciales se
+  deshacen y el evento de auditoría se guarda igual.
+
 ## Alternativas descartadas
 
 - Publicar un WSDL propio: impediría la validación de interoperabilidad contra

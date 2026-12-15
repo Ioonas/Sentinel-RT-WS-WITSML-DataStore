@@ -7,6 +7,8 @@ conoce SOAP ni HTTP: recibe y devuelve cadenas XML y códigos WMLS.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol
@@ -86,7 +88,11 @@ class WitsmlStoreService:
         validator: SchemaValidatorPort,
         uom: UomValidator | None = None,
         well_scope_recorder: WellScopeRecorder | None = None,
+        atomic: Callable[[], AbstractAsyncContextManager[Any]] | None = None,
     ) -> None:
+        # ``atomic`` abre un punto de guardado: si una escritura falla, sus
+        # cambios parciales se deshacen y el evento de auditoría sí se guarda.
+        self._atomic = atomic or nullcontext
         self._scope_recorder = well_scope_recorder
         self._wells = wells
         self._wellbores = wellbores
@@ -885,7 +891,10 @@ class WitsmlStoreService:
     ) -> StoreResult:
         started = time.perf_counter()
         try:
-            result = await self._add(principal, object_type=object_type, xml_in=xml_in)
+            async with self._atomic():
+                result = await self._add(
+                    principal, object_type=object_type, xml_in=xml_in
+                )
         except WitsmlError as exc:
             await self._record_audit(
                 principal,
@@ -1050,6 +1059,17 @@ class WitsmlStoreService:
                 await self._require_parent("wellbore", uid_wellbore or "", uid_well)
                 header = xd.parse_log_header(element)
                 data = xd.parse_log_data(element)
+                if data.rows and not header.curves:
+                    raise WitsmlError(WmlsCode.LOG_WITHOUT_CURVES)
+                self._check_index_curve_type(
+                    element, header.index_curve, header.index_type
+                )
+                if data.units:
+                    self._check_unit_list(
+                        data.units,
+                        data.mnemonics,
+                        {curve.mnemonic: curve.unit for curve in header.curves},
+                    )
                 samples = self._samples_from_rows(header, data, uid)
                 self._enforce_write_limits(config, len(samples), max(1, len(header.curves)))
                 start_index, end_index = self._range_from_samples(header, samples)
@@ -1093,6 +1113,7 @@ class WitsmlStoreService:
                     await self._logs.upsert_samples(uid, samples, header.index_type)
             elif object_type == "mudLog":
                 await self._require_parent("wellbore", uid_wellbore or "", uid_well)
+                self._check_mudlog_intervals(element)
                 md_min, md_max, md_uom = xd.mudlog_md_range(element)
                 nodes = len(xd.mudlog_data_nodes(element))
                 self._enforce_write_limits(config, nodes, 1)
@@ -1181,7 +1202,10 @@ class WitsmlStoreService:
     ) -> StoreResult:
         started = time.perf_counter()
         try:
-            result = await self._update(principal, object_type=object_type, xml_in=xml_in)
+            async with self._atomic():
+                result = await self._update(
+                    principal, object_type=object_type, xml_in=xml_in
+                )
         except WitsmlError as exc:
             await self._record_audit(
                 principal,
@@ -1332,6 +1356,7 @@ class WitsmlStoreService:
         """
         history = ChangeLogHistoryView(change_date=now, change_type="update")
         growing_until = record.growing_until
+        self._check_mudlog_intervals(incoming)
         if xd.merge_mudlog_nodes(merged, incoming):
             nodes = len(xd.mudlog_data_nodes(merged))
             self._enforce_write_limits(config, nodes, 1)
@@ -1361,7 +1386,8 @@ class WitsmlStoreService:
                 "Log direction cannot change after creation.",
             )
 
-        incoming_curves = xd.parse_log_curves(incoming)
+        incoming_curves = xd.parse_log_curves(incoming, index_curve=record.index_curve)
+        self._check_index_curve_type(incoming, record.index_curve, record.index_type)
         if incoming_curves:
             merged_curves = {curve.mnemonic: curve for curve in record.curves}
             for order, curve in enumerate(incoming_curves):
@@ -1386,6 +1412,11 @@ class WitsmlStoreService:
                 WmlsCode.MISSING_UNIT_LIST,
                 "The logData update requires unitList.",
             )
+        self._check_unit_list(
+            data.units,
+            data.mnemonics,
+            {curve.mnemonic: curve.unit for curve in record.curves},
+        )
         if record.index_curve not in data.mnemonics:
             raise WitsmlError(
                 WmlsCode.INDEX_CURVE_NOT_FOUND,
@@ -1628,12 +1659,13 @@ class WitsmlStoreService:
         try:
             if options.cascaded_delete:
                 self._require_cascade(principal, await self._config.get())
-            result = await self._delete(
-                principal,
-                object_type=object_type,
-                query_xml=query_xml,
-                cascade=options.cascaded_delete,
-            )
+            async with self._atomic():
+                result = await self._delete(
+                    principal,
+                    object_type=object_type,
+                    query_xml=query_xml,
+                    cascade=options.cascaded_delete,
+                )
         except WitsmlError as exc:
             await self._record_audit(
                 principal,
@@ -2121,6 +2153,30 @@ class WitsmlStoreService:
         return len(plan)
 
     @staticmethod
+    def _check_unit_list(
+        units: list[str], mnemonics: list[str], declared: dict[str, str | None]
+    ) -> None:
+        """Valida ``unitList`` contra ``logCurveInfo/unit`` (-452).
+
+        El XSD exige que cada unidad de ``unitList`` coincida con la de su curva
+        (cs_logData). Solo se comparan las curvas que declaran unidad; la unidad
+        de la curva no se valida contra el diccionario (Store API §8.2).
+        """
+        if len(units) != len(mnemonics):
+            raise WitsmlError(
+                WmlsCode.UNIT_LIST_NOT_MATCH,
+                f"unitList trae {len(units)} unidades para {len(mnemonics)} mnemonics.",
+            )
+        for mnemonic, unit in zip(mnemonics, units, strict=True):
+            expected = declared.get(mnemonic)
+            if expected is not None and unit != expected:
+                raise WitsmlError(
+                    WmlsCode.UNIT_LIST_NOT_MATCH,
+                    f"La unidad de '{mnemonic}' en unitList ('{unit}') no coincide "
+                    f"con logCurveInfo ('{expected}').",
+                )
+
+    @staticmethod
     def _samples_from_rows(
         header: xd.LogHeader, data: xd.LogDataBlock, log_uid: str
     ) -> list[LogSample]:
@@ -2146,7 +2202,69 @@ class WitsmlStoreService:
                     values=values,
                 )
             )
+        WitsmlStoreService._check_row_order(samples, header.direction)
         return samples
+
+    @staticmethod
+    def _check_row_order(samples: list[LogSample], direction: str) -> None:
+        """Las filas deben seguir el sentido del log (-1056).
+
+        Un log es un objeto de crecimiento sistemático y sus filas están
+        ordenadas por el índice (Store API §6.6.4.3); en uno decreciente van de
+        mayor a menor (§14.2.5.1). Los índices repetidos no se tratan aquí.
+        """
+        previous: datetime | Decimal | None = None
+        for position, sample in enumerate(samples, start=1):
+            current = (
+                sample.index_time if sample.index_time is not None else sample.index_value
+            )
+            if current is None:
+                continue
+            if previous is not None:
+                backwards = current > previous if direction == "decreasing" else current < previous
+                if backwards:
+                    raise WitsmlError(
+                        WmlsCode.LOG_ROWS_OUT_OF_ORDER,
+                        f"La fila {position} (índice {xd.format_index_value(current)}) "
+                        f"rompe el orden {direction} del log tras "
+                        f"{xd.format_index_value(previous)}.",
+                    )
+            previous = current
+
+    @staticmethod
+    def _check_index_curve_type(
+        element: etree._Element, index_curve: str, index_type: str
+    ) -> None:
+        """La curva índice no puede ser de texto (-1057).
+
+        El servidor ordena y filtra por el índice: un índice de profundidad o
+        longitud debe ser numérico y uno de tiempo, ``date time``.
+        ``unknown`` se acepta porque no declara tipo.
+        """
+        declared = xd.curve_data_type(element, index_curve)
+        if declared is None or declared == "unknown":
+            return
+        allowed = (
+            {"date time"}
+            if index_type == "time"
+            else {"double", "float", "int", "long", "short", "byte"}
+        )
+        if declared not in allowed:
+            raise WitsmlError(
+                WmlsCode.INVALID_INDEX_CURVE_TYPE,
+                f"La curva índice '{index_curve}' declara typeLogData '{declared}'; "
+                f"para indexType '{index_type}' se admite: {', '.join(sorted(allowed))}.",
+            )
+
+    @staticmethod
+    def _check_mudlog_intervals(element: etree._Element) -> None:
+        """El tope de un intervalo no puede estar debajo de la base (-1058)."""
+        inverted = xd.inverted_mudlog_intervals(element)
+        if inverted:
+            raise WitsmlError(
+                WmlsCode.INTERVAL_TOP_BELOW_BOTTOM,
+                "Intervalo con tope mayor que la base: " + "; ".join(inverted) + ".",
+            )
 
     @staticmethod
     def _sample_key(sample: LogSample) -> str:

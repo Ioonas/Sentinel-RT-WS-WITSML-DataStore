@@ -105,6 +105,7 @@ class Container:
                 validator=self.validator,
                 uom=self.uom,
                 well_scope_recorder=identities,
+                atomic=session.begin_nested,
             )
             inventory = InventoryService(
                 wells=repos.wells,

@@ -421,6 +421,39 @@ def parse_log_curves(
     return result
 
 
+def curve_data_type(element: etree._Element, mnemonic: str) -> str | None:
+    """``typeLogData`` declarado para la curva ``mnemonic``, si existe."""
+    for item in children(element, "logCurveInfo"):
+        if text_of(item, "mnemonic") == mnemonic:
+            value = text_of(item, "typeLogData")
+            return value.strip().lower() if value else None
+    return None
+
+
+def inverted_mudlog_intervals(element: etree._Element) -> list[str]:
+    """Nodos de mudLog cuyo ``mdTop`` es mayor que ``mdBottom``.
+
+    Solo se comparan valores con la misma unidad (o sin unidad), porque el
+    servidor no convierte unidades. Devuelve una descripción por nodo.
+    """
+    inverted: list[str] = []
+    for node in mudlog_data_nodes(element):
+        top_el = child(node, "mdTop")
+        bottom_el = child(node, "mdBottom")
+        if top_el is None or bottom_el is None:
+            continue
+        if (top_el.get("uom") or "") != (bottom_el.get("uom") or ""):
+            continue
+        top = _decimal(top_el.text)
+        bottom = _decimal(bottom_el.text)
+        if top is not None and bottom is not None and top > bottom:
+            inverted.append(
+                f"{localname(node)} uid='{attr(node, 'uid') or ''}' "
+                f"(mdTop {top} > mdBottom {bottom})"
+            )
+    return inverted
+
+
 def parse_log_data(element: etree._Element) -> LogDataBlock:
     log_data = child(element, "logData")
     if log_data is None:

@@ -114,6 +114,12 @@ class WmlsCode(IntEnum):
     INVALID_COLUMN_INDEX = -1053
     INVALID_REQUEST_LATEST_VALUE = -1054
     INVALID_OPTION_FOR_MUDLOG = -1055
+    # Códigos propietarios para condiciones sin valor definido en el Store API
+    # 1.4.1.1 (Apéndice A permite valores menores que -1000).
+    LOG_ROWS_OUT_OF_ORDER = -1056
+    INVALID_INDEX_CURVE_TYPE = -1057
+    INTERVAL_TOP_BELOW_BOTTOM = -1058
+    LOG_WITHOUT_CURVES = -1059
 
 
 BASE_MESSAGES: dict[int, str] = {
@@ -239,6 +245,20 @@ BASE_MESSAGES: dict[int, str] = {
     WmlsCode.INVALID_REQUEST_LATEST_VALUE: (
         "The value of the OptionsIn keyword of 'requestLatestValue' MUST be greater than "
         "zero and less than or equal to the MaxRequestLatestValue."
+    ),
+    WmlsCode.LOG_ROWS_OUT_OF_ORDER: (
+        "Log data rows must be ordered by the index curve in the direction of the log."
+    ),
+    WmlsCode.INVALID_INDEX_CURVE_TYPE: (
+        "The typeLogData of the index curve must be numeric for a depth or length "
+        "index and date time for a time index."
+    ),
+    WmlsCode.INTERVAL_TOP_BELOW_BOTTOM: (
+        "The mdTop of a mudLog parameter or geologyInterval must not be greater than "
+        "its mdBottom."
+    ),
+    WmlsCode.LOG_WITHOUT_CURVES: (
+        "A log that contains data rows must define its curves in logCurveInfo."
     ),
     WmlsCode.ERROR_ADDING: "Error adding data to data store.",
     WmlsCode.ERROR_READING: "Error reading data from data store.",

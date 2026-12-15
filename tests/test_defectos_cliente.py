@@ -12,6 +12,7 @@ from httpx import AsyncClient
 
 from sentinel.witsml_application.domain.codes import WmlsCode
 from tests.test_wmls_soap import (
+    MUDLOG,
     WELL,
     WELLBORE,
     WITSML_NS,
@@ -293,3 +294,212 @@ async def test_d5_request_private_group_only(admin_client: AsyncClient, csrf: st
     assert await _well_uids(admin_client, secret, "requestPrivateGroupOnly=si") == int(
         WmlsCode.INVALID_KEYWORD_VALUE
     )
+
+
+def _log_with_units(uid: str, unit_list: str) -> str:
+    return _log(uid, [0, 1, 2]).replace(
+        "<unitList>m,gAPI</unitList>", f"<unitList>{unit_list}</unitList>"
+    )
+
+
+async def test_d6_unitlist_debe_coincidir_con_logcurveinfo_al_agregar(
+    admin_client: AsyncClient, csrf: str
+) -> None:
+    secret = await _setup(admin_client, csrf)
+    rejected = await soap(
+        admin_client,
+        "WMLS_AddToStore",
+        secret,
+        {"WMLtypeIn": "log", "XMLin": _log_with_units("log-u1", "m,m"), "OptionsIn": ""},
+    )
+    assert result(rejected) == int(WmlsCode.UNIT_LIST_NOT_MATCH), rejected.text
+    await _add(admin_client, secret, "log", _log_with_units("log-u2", "m,gAPI"))
+
+
+async def test_d6_unitlist_debe_coincidir_al_actualizar(
+    admin_client: AsyncClient, csrf: str
+) -> None:
+    secret = await _setup(admin_client, csrf)
+    await _add(admin_client, secret, "log", _log("log-u3", [0, 1, 2]))
+    rejected = await soap(
+        admin_client,
+        "WMLS_UpdateInStore",
+        secret,
+        {
+            "WMLtypeIn": "log",
+            "XMLin": _log_with_units("log-u3", "m,m"),
+            "OptionsIn": "",
+        },
+    )
+    assert result(rejected) == int(WmlsCode.UNIT_LIST_NOT_MATCH), rejected.text
+
+
+async def test_d6_unitlist_con_menos_unidades_que_mnemonics(
+    admin_client: AsyncClient, csrf: str
+) -> None:
+    secret = await _setup(admin_client, csrf)
+    rejected = await soap(
+        admin_client,
+        "WMLS_AddToStore",
+        secret,
+        {"WMLtypeIn": "log", "XMLin": _log_with_units("log-u4", "m"), "OptionsIn": ""},
+    )
+    assert result(rejected) == int(WmlsCode.UNIT_LIST_NOT_MATCH), rejected.text
+
+
+def _log_rows_in_order(uid: str, rows: list[int], *, decreasing: bool = False) -> str:
+    """Log con las filas en el orden dado, sin reordenarlas."""
+    xml = _log(uid, [0], decreasing=decreasing)
+    data = "".join(f"<data>{index},{index * 10}</data>" for index in rows)
+    return xml.replace("<data>0,0</data>", data)
+
+
+async def _code(client: AsyncClient, secret: str, function: str, wml_type: str, xml: str) -> int:
+    response = await soap(
+        client, function, secret, {"WMLtypeIn": wml_type, "XMLin": xml, "OptionsIn": ""}
+    )
+    return result(response)
+
+
+async def test_caso3_filas_fuera_de_orden(admin_client: AsyncClient, csrf: str) -> None:
+    secret = await _setup(admin_client, csrf)
+    out_of_order = int(WmlsCode.LOG_ROWS_OUT_OF_ORDER)
+    assert (
+        await _code(
+            admin_client, secret, "WMLS_AddToStore", "log", _log_rows_in_order("o1", [0, 2, 1])
+        )
+        == out_of_order
+    )
+    assert (
+        await _code(
+            admin_client,
+            secret,
+            "WMLS_AddToStore",
+            "log",
+            _log_rows_in_order("o2", [0, 1, 2], decreasing=True),
+        )
+        == out_of_order
+    )
+    await _add(admin_client, secret, "log", _log_rows_in_order("o3", [0, 1, 2]))
+    assert (
+        await _code(
+            admin_client, secret, "WMLS_UpdateInStore", "log", _log_rows_in_order("o3", [5, 4])
+        )
+        == out_of_order
+    )
+    assert await _log_rows(admin_client, secret, "o3", "") == [0, 1, 2]
+
+
+async def test_caso4_curva_indice_de_tipo_texto(admin_client: AsyncClient, csrf: str) -> None:
+    secret = await _setup(admin_client, csrf)
+    xml = _log("t1", [0, 1]).replace(
+        '<logCurveInfo uid="MD"><mnemonic>MD</mnemonic><unit>m</unit>'
+        "<typeLogData>double</typeLogData>",
+        '<logCurveInfo uid="MD"><mnemonic>MD</mnemonic><unit>m</unit>'
+        "<typeLogData>string</typeLogData>",
+    )
+    assert "<typeLogData>string</typeLogData>" in xml
+    assert await _code(admin_client, secret, "WMLS_AddToStore", "log", xml) == int(
+        WmlsCode.INVALID_INDEX_CURVE_TYPE
+    )
+    # Una curva de datos de tipo texto sí se permite.
+    datos_texto = _log("t2", [0, 1]).replace(
+        '<logCurveInfo uid="GR"><mnemonic>GR</mnemonic><unit>gAPI</unit>'
+        "<typeLogData>double</typeLogData>",
+        '<logCurveInfo uid="GR"><mnemonic>GR</mnemonic><unit>gAPI</unit>'
+        "<typeLogData>string</typeLogData>",
+    )
+    await _add(admin_client, secret, "log", datos_texto)
+
+
+async def test_caso5_intervalo_con_tope_mayor_que_la_base(
+    admin_client: AsyncClient, csrf: str
+) -> None:
+    secret = await _setup(admin_client, csrf)
+    invertido = MUDLOG.replace(
+        '<mdTop uom="m">0</mdTop><mdBottom uom="m">10</mdBottom></geologyInterval>',
+        '<mdTop uom="m">12</mdTop><mdBottom uom="m">10</mdBottom></geologyInterval>',
+    )
+    assert invertido != MUDLOG
+    assert await _code(admin_client, secret, "WMLS_AddToStore", "mudLog", invertido) == int(
+        WmlsCode.INTERVAL_TOP_BELOW_BOTTOM
+    )
+    await _add(admin_client, secret, "mudLog", MUDLOG)
+    update = (
+        f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
+        '<mudLog uid="mud-1" uidWell="w-1" uidWellbore="wb-1">'
+        '<parameter uid="p2"><type>core interval comment</type>'
+        '<mdTop uom="m">30</mdTop><mdBottom uom="m">20</mdBottom></parameter>'
+        "</mudLog></mudLogs>"
+    )
+    assert await _code(admin_client, secret, "WMLS_UpdateInStore", "mudLog", update) == int(
+        WmlsCode.INTERVAL_TOP_BELOW_BOTTOM
+    )
+    # Un intervalo puntual (tope igual a la base) es válido.
+    puntual = update.replace('uid="p2"', 'uid="p3"').replace(">30<", ">20<")
+    assert await _code(admin_client, secret, "WMLS_UpdateInStore", "mudLog", puntual) == SUCCESS
+
+
+async def test_caso6_log_con_filas_sin_curvas(admin_client: AsyncClient, csrf: str) -> None:
+    secret = await _setup(admin_client, csrf)
+    sin_curvas = (
+        f'<logs xmlns="{WITSML_NS}" version="1.4.1.1">'
+        '<log uid="nc1" uidWell="w-1" uidWellbore="wb-1">'
+        "<nameWell>Well One</nameWell><nameWellbore>WB One</nameWellbore>"
+        "<name>nc1</name><indexType>measured depth</indexType>"
+        "<indexCurve>MD</indexCurve>"
+        "<logData><mnemonicList>MD,GR</mnemonicList><unitList>m,gAPI</unitList>"
+        "<data>0,0</data></logData></log></logs>"
+    )
+    assert await _code(admin_client, secret, "WMLS_AddToStore", "log", sin_curvas) == int(
+        WmlsCode.LOG_WITHOUT_CURVES
+    )
+    # Sin filas, un log sin curvas sigue siendo válido (el XSD lo permite).
+    solo_encabezado = sin_curvas.replace('uid="nc1"', 'uid="nc2"').split("<logData>")[0]
+    solo_encabezado += "</log></logs>"
+    await _add(admin_client, secret, "log", solo_encabezado)
+
+
+async def test_actualizacion_rechazada_no_deja_cambios_parciales(
+    admin_client: AsyncClient, csrf: str
+) -> None:
+    secret = await _setup(admin_client, csrf)
+    await _add(admin_client, secret, "log", _log("atom", [0, 1, 2]))
+    # La actualización declara una curva nueva (RES) y trae un unitList que no
+    # coincide. La curva se guarda antes de validar unitList: sin punto de
+    # guardado, RES quedaría en el log aunque la operación devuelva error.
+    update = (
+        _log("atom", [3])
+        .replace(
+            "<logData>",
+            '<logCurveInfo uid="RES"><mnemonic>RES</mnemonic><unit>ohm.m</unit>'
+            "<typeLogData>double</typeLogData></logCurveInfo><logData>",
+        )
+        .replace("<mnemonicList>MD,GR</mnemonicList>", "<mnemonicList>MD,RES</mnemonicList>")
+        .replace("<unitList>m,gAPI</unitList>", "<unitList>m,m</unitList>")
+    )
+    code = await _code(admin_client, secret, "WMLS_UpdateInStore", "log", update)
+    assert code == int(WmlsCode.UNIT_LIST_NOT_MATCH)
+
+    query = (
+        f'<logs xmlns="{WITSML_NS}" version="1.4.1.1">'
+        '<log uid="atom" uidWell="w-1" uidWellbore="wb-1">'
+        "<logData><mnemonicList/><data/></logData></log></logs>"
+    )
+    read = await soap(
+        admin_client,
+        "WMLS_GetFromStore",
+        secret,
+        {"WMLtypeIn": "log", "QueryIn": query, "OptionsIn": "returnElements=data-only"},
+    )
+    assert result(read) == SUCCESS, read.text
+    xml_out = field(read, "XMLout")
+    assert "<mnemonicList>MD,GR</mnemonicList>" in xml_out, xml_out
+    assert await _log_rows(admin_client, secret, "atom", "") == [0, 1, 2]
+
+    events = await admin_client.get(
+        "/admin-api/v1/audit-events",
+        params={"limit": "50", "action": "wmls.UpdateInStore.log", "result": "error"},
+    )
+    assert events.status_code == 200, events.text
+    assert len(events.json()["items"]) == 1
