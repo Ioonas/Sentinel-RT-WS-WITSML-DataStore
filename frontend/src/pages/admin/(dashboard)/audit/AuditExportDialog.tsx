@@ -5,7 +5,8 @@ import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import type { AuditActorView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
-import { CHANNEL_LABELS, IDENTITY_KINDS, actorMatchesKind } from "./auditLabels";
+import { objectTypeLabel } from "@/lib/labels";
+import { CHANNEL_LABELS, IDENTITY_KINDS, actionDisplay, actorMatchesKind } from "./auditLabels";
 import styles from "./audit.module.css";
 
 type ExportFormat = "csv" | "json";
@@ -16,7 +17,22 @@ export type ExportDefaults = {
   start: string;
   end: string;
   result: string;
+  /** Filtros de la vista que este diálogo no edita, pero que la exportación respeta. */
+  action: string;
+  object_type: string;
+  object_uid: string;
+  correlation_id: string;
 };
+
+/** Texto de los filtros de la vista que también se aplican a la exportación. */
+function viewFilterText(defaults: ExportDefaults): string[] {
+  const parts: string[] = [];
+  if (defaults.action.trim()) parts.push(`operación ${actionDisplay(defaults.action.trim())}`);
+  if (defaults.object_type.trim()) parts.push(`tipo de objeto ${objectTypeLabel(defaults.object_type.trim())}`);
+  if (defaults.object_uid.trim()) parts.push(`uid ${defaults.object_uid.trim()}`);
+  if (defaults.correlation_id.trim()) parts.push(`correlación ${defaults.correlation_id.trim()}`);
+  return parts;
+}
 
 const FORMATS: { value: ExportFormat; title: string; text: string }[] = [
   {
@@ -57,6 +73,8 @@ export function AuditExportDialog({
   const [end, setEnd] = useState(defaults.end);
   const [result, setResult] = useState(defaults.result);
   const [format, setFormat] = useState<ExportFormat>("csv");
+  const viewFilters = viewFilterText(defaults);
+  const [keepViewFilters, setKeepViewFilters] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ text: string; truncated: boolean } | null>(null);
@@ -83,6 +101,12 @@ export function AuditExportDialog({
     if (startIso) params.set("start", startIso);
     if (endIso) params.set("end", endIso);
     if (result) params.set("result", result);
+    if (keepViewFilters) {
+      for (const key of ["action", "object_type", "object_uid", "correlation_id"] as const) {
+        const value = defaults[key].trim();
+        if (value) params.set(key, value);
+      }
+    }
     params.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
     params.set("utc_offset", String(-new Date().getTimezoneOffset()));
     try {
@@ -191,6 +215,17 @@ export function AuditExportDialog({
             <Input id="export-end" type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} />
           </Field>
         </div>
+
+        {viewFilters.length > 0 ? (
+          <label className={styles.exportScope}>
+            <input
+              type="checkbox"
+              checked={keepViewFilters}
+              onChange={(event) => setKeepViewFilters(event.target.checked)}
+            />
+            Exportar solo lo que coincide con la vista: {viewFilters.join(", ")}
+          </label>
+        ) : null}
 
         <fieldset className={styles.formatChoice}>
           <legend>Formato</legend>

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import time
 import unicodedata
 
 from sentinel import SCHEMA_VERSION
 from sentinel.identity_access.domain import Principal
 from sentinel.shared.errors import ValidationError
 from sentinel.witsml_application.domain.codes import WmlsCode
-from sentinel.witsml_application.domain.errors import WitsmlError
+from sentinel.witsml_application.domain.errors import WitsmlError, as_witsml_error
 from sentinel.witsml_application.service import WitsmlStoreService
 from sentinel.xml_schema.documents import option_names, option_value
 
@@ -55,18 +56,32 @@ async def execute(
     parameters: dict[str, str],
     correlation_id: str,
 ) -> dict[str, str | int]:
+    started = time.perf_counter()
     try:
         fields = await _execute(service, principal, operation, parameters, correlation_id)
-    except WitsmlError as exc:
+    except (WitsmlError, ValidationError) as caught:
+        name = operation.removeprefix("WMLS_")
+        exc = as_witsml_error(caught, name)
+        if operation in STORE_OPERATIONS and not exc.audited:
+            # Rechazos previos al servicio (opciones, dataVersion, WMLtypeIn o plantilla
+            # vacíos): el servicio audita los suyos, estos se auditan aquí.
+            await service.record_rejection(
+                principal,
+                operation=name,
+                object_type=(parameters.get("WMLtypeIn") or "").strip() or None,
+                request_xml=parameters.get("QueryIn") or parameters.get("XMLin"),
+                options_xml=parameters.get("OptionsIn"),
+                error=exc,
+                correlation_id=correlation_id,
+                started=started,
+            )
         fields = _error_fields(operation, exc.wmls_code, exc.message)
-    except ValidationError as exc:
-        code = (
-            WmlsCode.QUERY_TEMPLATE_NONCONFORMING
-            if operation == "WMLS_GetFromStore"
-            else WmlsCode.INPUT_TEMPLATE_NONCONFORMING
-        )
-        fields = _error_fields(operation, int(code), exc.message)
     return _ascii_fields(fields)
+
+
+STORE_OPERATIONS = frozenset(
+    {"WMLS_GetFromStore", "WMLS_AddToStore", "WMLS_UpdateInStore", "WMLS_DeleteFromStore"}
+)
 
 
 def _ascii_fields(fields: dict[str, str | int]) -> dict[str, str | int]:
@@ -128,12 +143,12 @@ async def _execute(
     _validate_data_version(parameters.get("OptionsIn", ""))
     object_type = (parameters.get("WMLtypeIn") or "").strip()
     if not object_type:
-        return _error_fields(operation, int(WmlsCode.MISSING_WMLTYPE), None)
+        raise WitsmlError(WmlsCode.MISSING_WMLTYPE)
 
     if operation == "WMLS_GetFromStore":
         query = parameters.get("QueryIn") or ""
         if not query.strip():
-            return _error_fields(operation, int(WmlsCode.MISSING_INPUT_TEMPLATE), None)
+            raise WitsmlError(WmlsCode.MISSING_INPUT_TEMPLATE)
         result = await service.get_from_store(
             principal,
             object_type=object_type,
@@ -150,7 +165,7 @@ async def _execute(
     if operation == "WMLS_AddToStore":
         xml_in = parameters.get("XMLin") or ""
         if not xml_in.strip():
-            return _error_fields(operation, int(WmlsCode.MISSING_INPUT_TEMPLATE), None)
+            raise WitsmlError(WmlsCode.MISSING_INPUT_TEMPLATE)
         result = await service.add_to_store(
             principal,
             object_type=object_type,
@@ -163,7 +178,7 @@ async def _execute(
     if operation == "WMLS_UpdateInStore":
         xml_in = parameters.get("XMLin") or ""
         if not xml_in.strip():
-            return _error_fields(operation, int(WmlsCode.MISSING_INPUT_TEMPLATE), None)
+            raise WitsmlError(WmlsCode.MISSING_INPUT_TEMPLATE)
         result = await service.update_in_store(
             principal,
             object_type=object_type,
@@ -176,7 +191,7 @@ async def _execute(
     if operation == "WMLS_DeleteFromStore":
         query = parameters.get("QueryIn") or ""
         if not query.strip():
-            return _error_fields(operation, int(WmlsCode.MISSING_INPUT_TEMPLATE), None)
+            raise WitsmlError(WmlsCode.MISSING_INPUT_TEMPLATE)
         result = await service.delete_from_store(
             principal,
             object_type=object_type,

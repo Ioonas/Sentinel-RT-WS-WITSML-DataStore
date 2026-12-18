@@ -553,6 +553,10 @@ export default function AuditPage() {
             start: filters.start,
             end: filters.end,
             result: filters.result,
+            action: filters.action,
+            object_type: filters.object_type,
+            object_uid: filters.object_uid,
+            correlation_id: filters.correlation_id,
           }}
           onClose={() => setExporting(false)}
         />

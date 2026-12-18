@@ -21,10 +21,15 @@ from sentinel.audit_config.domain import AuditChannel, AuditResult, ServerConfig
 from sentinel.audit_config.service import AuditService, ConfigService
 from sentinel.identity_access.domain import Principal, WitsmlAction
 from sentinel.shared.clock import Clock
+from sentinel.shared.errors import ValidationError
 from sentinel.shared.ids import IdGenerator
 from sentinel.witsml_application.audit_details import wmls_details
 from sentinel.witsml_application.domain.codes import WmlsCode, base_message
-from sentinel.witsml_application.domain.errors import WitsmlError, rights_denied
+from sentinel.witsml_application.domain.errors import (
+    WitsmlError,
+    as_witsml_error,
+    rights_denied,
+)
 from sentinel.witsml_application.domain.models import (
     ChangeLogRecord,
     LogCurve,
@@ -146,7 +151,8 @@ class WitsmlStoreService:
                     query_xml=query_xml,
                     options_xml=options_xml,
                 )
-        except WitsmlError as exc:
+        except (WitsmlError, ValidationError) as caught:
+            exc = as_witsml_error(caught, "GetFromStore")
             await self._record_audit(
                 principal,
                 action=f"wmls.GetFromStore.{object_type}",
@@ -161,7 +167,10 @@ class WitsmlStoreService:
                 options_xml=options_xml,
                 error=exc,
             )
-            raise
+            exc.audited = True
+            if exc is caught:
+                raise
+            raise exc from caught
         await self._record_audit(
             principal,
             action=f"wmls.GetFromStore.{object_type}",
@@ -895,7 +904,8 @@ class WitsmlStoreService:
                 result = await self._add(
                     principal, object_type=object_type, xml_in=xml_in
                 )
-        except WitsmlError as exc:
+        except (WitsmlError, ValidationError) as caught:
+            exc = as_witsml_error(caught, "AddToStore")
             await self._record_audit(
                 principal,
                 action=f"wmls.AddToStore.{object_type}",
@@ -910,7 +920,10 @@ class WitsmlStoreService:
                 options_xml=options_xml,
                 error=exc,
             )
-            raise
+            exc.audited = True
+            if exc is caught:
+                raise
+            raise exc from caught
         await self._record_audit(
             principal,
             action=f"wmls.AddToStore.{object_type}",
@@ -1206,7 +1219,8 @@ class WitsmlStoreService:
                 result = await self._update(
                     principal, object_type=object_type, xml_in=xml_in
                 )
-        except WitsmlError as exc:
+        except (WitsmlError, ValidationError) as caught:
+            exc = as_witsml_error(caught, "UpdateInStore")
             await self._record_audit(
                 principal,
                 action=f"wmls.UpdateInStore.{object_type}",
@@ -1221,7 +1235,10 @@ class WitsmlStoreService:
                 options_xml=options_xml,
                 error=exc,
             )
-            raise
+            exc.audited = True
+            if exc is caught:
+                raise
+            raise exc from caught
         await self._record_audit(
             principal,
             action=f"wmls.UpdateInStore.{object_type}",
@@ -1666,7 +1683,8 @@ class WitsmlStoreService:
                     query_xml=query_xml,
                     cascade=options.cascaded_delete,
                 )
-        except WitsmlError as exc:
+        except (WitsmlError, ValidationError) as caught:
+            exc = as_witsml_error(caught, "DeleteFromStore")
             await self._record_audit(
                 principal,
                 action=f"wmls.DeleteFromStore.{object_type}",
@@ -1681,7 +1699,10 @@ class WitsmlStoreService:
                 options_xml=options_xml,
                 error=exc,
             )
-            raise
+            exc.audited = True
+            if exc is caught:
+                raise
+            raise exc from caught
         await self._record_audit(
             principal,
             action=f"wmls.DeleteFromStore.{object_type}",
@@ -2351,6 +2372,39 @@ class WitsmlStoreService:
             if value:
                 return value
         return None
+
+    async def record_rejection(
+        self,
+        principal: Principal,
+        *,
+        operation: str,
+        object_type: str | None,
+        request_xml: str | None,
+        options_xml: str | None,
+        error: WitsmlError,
+        correlation_id: str,
+        started: float,
+    ) -> None:
+        """Audita una petición de almacén que el transporte rechazó antes del servicio.
+
+        Por ejemplo una opción desconocida (-440), un dataVersion no soportado (-424) o
+        un WMLtypeIn vacío (-407): sin este evento la auditoría no mostraría el rechazo.
+        """
+        await self._record_audit(
+            principal,
+            action=f"wmls.{operation}.{object_type}" if object_type else f"wmls.{operation}",
+            result=AuditResult.DENIED
+            if error.wmls_code == int(WmlsCode.INSUFFICIENT_RIGHTS)
+            else AuditResult.ERROR,
+            correlation_id=correlation_id,
+            object_type=object_type or None,
+            started=started,
+            operation=operation,
+            request_xml=request_xml,
+            options_xml=options_xml,
+            error=error,
+        )
+        error.audited = True
 
     async def _record_audit(
         self,

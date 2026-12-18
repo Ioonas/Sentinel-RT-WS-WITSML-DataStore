@@ -183,7 +183,7 @@ export function ObjectDrawer({
               </Link>
             ) : null}
             {canAudit ? (
-              <Link className={css.buttonLink} href={`/admin/audit?object_uid=${encodeURIComponent(item.uid)}`}>
+              <Link className={css.buttonLink} href={`/admin/audit?object_type=${encodeURIComponent(item.object_type)}&object_uid=${encodeURIComponent(item.uid)}`}>
                 Ver en auditoría
               </Link>
             ) : null}

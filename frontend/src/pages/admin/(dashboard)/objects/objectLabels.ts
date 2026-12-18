@@ -161,7 +161,7 @@ function ownerToken(owner: string | null | undefined): string {
 }
 
 export function objectKey(item: ObjectTarget): string {
-  return [item.object_type, item.uid, item.uid_well ?? "", item.uid_wellbore ?? "", ownerToken(item.owner_id)].join("|");
+  return [item.object_type, item.uid, wellOf(item) ?? "", item.uid_wellbore ?? "", ownerToken(item.owner_id)].join("|");
 }
 
 export function parseObjectKey(key: string | null): ObjectTarget | null {
@@ -182,6 +182,15 @@ function sameUid(a: string | null | undefined, b: string | null | undefined): bo
 }
 
 /**
+ * Pozo al que pertenece el objeto. El servidor devuelve un pozo con uid_well igual a su
+ * propio uid, pero los enlaces que abren un pozo (la ruta desde un hijo) lo piden sin
+ * uid_well: para un pozo se toma siempre su uid.
+ */
+function wellOf(item: ObjectTarget): string | null | undefined {
+  return item.object_type === "well" ? item.uid : item.uid_well;
+}
+
+/**
  * ¿`item` es el objeto que indica `target`? Los uid se comparan sin distinguir
  * mayúsculas, como en el servidor. Si `target` no dice la cuenta dueña, no se compara.
  */
@@ -189,7 +198,7 @@ export function sameObject(item: ObjectTarget, target: ObjectTarget): boolean {
   return (
     item.object_type === target.object_type &&
     sameUid(item.uid, target.uid) &&
-    sameUid(item.uid_well, target.uid_well) &&
+    sameUid(wellOf(item), wellOf(target)) &&
     sameUid(item.uid_wellbore, target.uid_wellbore) &&
     (target.owner_id === undefined || (item.owner_id ?? null) === target.owner_id)
   );

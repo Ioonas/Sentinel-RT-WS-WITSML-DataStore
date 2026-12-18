@@ -2,17 +2,35 @@
 
 from __future__ import annotations
 
-from sentinel.shared.errors import AppError
+from sentinel.shared.errors import AppError, ValidationError
 from sentinel.witsml_application.domain.codes import WmlsCode, base_message
 
 
 class WitsmlError(AppError):
     code = "witsml_error"
     http_status = 200  # WMLS comunica el error en Result, no en HTTP.
+    # El servicio lo marca al registrarlo en la auditoría; el transporte no lo repite.
+    audited: bool = False
 
     def __init__(self, wmls_code: WmlsCode, message: str | None = None) -> None:
         self.wmls_code = int(wmls_code)
         super().__init__(message or base_message(int(wmls_code)))
+
+
+def as_witsml_error(error: WitsmlError | ValidationError, operation: str) -> WitsmlError:
+    """Error WMLS de una petición rechazada.
+
+    Un XML que no cumple el esquema llega como ``ValidationError``: en GetFromStore es
+    -469 (consulta no conforme) y en las escrituras -409 (plantilla no conforme).
+    """
+    if isinstance(error, WitsmlError):
+        return error
+    code = (
+        WmlsCode.QUERY_TEMPLATE_NONCONFORMING
+        if operation == "GetFromStore"
+        else WmlsCode.INPUT_TEMPLATE_NONCONFORMING
+    )
+    return WitsmlError(code, error.message)
 
 
 def not_supported(object_type: str) -> WitsmlError:
