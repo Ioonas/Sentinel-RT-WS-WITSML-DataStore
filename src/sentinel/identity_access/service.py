@@ -35,6 +35,7 @@ from sentinel.identity_access.ports import (
     SessionRecord,
     TokenHasherPort,
 )
+from sentinel.identity_access.verified_secrets import VerifiedSecretCache
 from sentinel.shared.clock import Clock
 from sentinel.shared.errors import (
     AuthenticationError,
@@ -60,6 +61,8 @@ REAUTH_WINDOW = timedelta(minutes=15)
 # la cuenta no acepta intentos durante LOCKOUT_DURATION.
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_DURATION = timedelta(minutes=15)
+# Resolución con la que se guarda el último uso de una cuenta de servicio.
+LAST_USED_RESOLUTION = timedelta(minutes=1)
 
 
 def _is_locked(locked_until: datetime | None, now: datetime) -> bool:
@@ -106,12 +109,15 @@ class IdentityService:
         token_hasher: TokenHasherPort,
         clock: Clock,
         ids: IdGenerator,
+        verified_secrets: VerifiedSecretCache | None = None,
     ) -> None:
         self._repo = repository
         self._hasher = hasher
         self._tokens = token_hasher
         self._clock = clock
         self._ids = ids
+        # Compartida por todo el proceso; None (pruebas, scripts) verifica siempre.
+        self._verified = verified_secrets
 
     # ------------------------------------------------------------------
     # Cuentas de servicio (HTTP Basic en WMLS)
@@ -131,15 +137,28 @@ class IdentityService:
             # Mismo coste que un intento real para no revelar el estado del bloqueo.
             self._hasher.verify(secret, account.credential_hash)
             return None
-        if not self._hasher.verify(secret, account.credential_hash):
+        if not self._service_secret_matches(secret, account.credential_hash, now):
             _register_failure(account, now)
             await self._repo.save_service_account(account)
             return None
-        account.failed_attempts = 0
-        account.locked_until = None
-        account.last_used_at = now
-        await self._repo.save_service_account(account)
+        # Una escritura por petición también pesa: el último uso se guarda con
+        # resolución de un minuto, salvo que haya que limpiar fallos o un bloqueo.
+        stale = account.last_used_at is None or now - account.last_used_at >= LAST_USED_RESOLUTION
+        if stale or account.failed_attempts or account.locked_until is not None:
+            account.failed_attempts = 0
+            account.locked_until = None
+            account.last_used_at = now
+            await self._repo.save_service_account(account)
         return account.to_principal()
+
+    def _service_secret_matches(self, secret: str, hashed: str, now: datetime) -> bool:
+        if self._verified is not None and self._verified.contains(secret, hashed, now):
+            return True
+        if not self._hasher.verify(secret, hashed):
+            return False
+        if self._verified is not None:
+            self._verified.remember(secret, hashed, now)
+        return True
 
     async def create_service_account(
         self,

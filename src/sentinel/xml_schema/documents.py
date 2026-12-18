@@ -1456,12 +1456,27 @@ def append_group_child(
     El XSD oficial exige que ``logData``, ``trajectoryStation`` y el resto de
     elementos de grupo precedan a los contenedores comunes del objeto.
     """
+    append_group_children(element, [group_child])
+
+
+def append_group_children(
+    element: etree._Element, group_children: list[etree._Element]
+) -> None:
+    """Como ``append_group_child`` para varios hijos, en el orden dado.
+
+    La posición se busca una sola vez: insertar uno por uno recorría todos los
+    hijos en cada inserción, y armar una trayectoria de n estaciones costaba n².
+    """
     position = len(element)
     for index, candidate in enumerate(element):
         if localname(candidate) in _TRAILING_OBJECT_CHILDREN:
             position = index
             break
-    element.insert(position, group_child)
+    if position == len(element):
+        element.extend(group_children)
+        return
+    for offset, group_child in enumerate(group_children):
+        element.insert(position + offset, group_child)
 
 
 def make_supp_msg(uids: list[str], messages: list[str] | None = None) -> str:

@@ -23,6 +23,7 @@ from sentinel.audit_config.service import (
 from sentinel.bootstrap.settings import Settings
 from sentinel.identity_access.passwords import Argon2PasswordHasher, Sha256TokenHasher
 from sentinel.identity_access.service import IdentityService
+from sentinel.identity_access.verified_secrets import VerifiedSecretCache
 from sentinel.mail_worker.probe import check_smtp
 from sentinel.persistence.database import create_engine, create_session_factory
 from sentinel.persistence.repositories import SqlAlchemyRepositories
@@ -75,13 +76,20 @@ class Container:
         self.uom = UomValidator(schema_dir)
         self.hasher = Argon2PasswordHasher()
         self.token_hasher = Sha256TokenHasher()
+        # Del proceso: evita repetir Argon2 en cada petición WMLS de una misma cuenta.
+        self.verified_secrets = VerifiedSecretCache()
 
     @asynccontextmanager
     async def request(self) -> AsyncIterator[RequestServices]:
         async with self.session_factory() as session:
             repos = SqlAlchemyRepositories(session)
             identities = IdentityService(
-                repos.identities, self.hasher, self.token_hasher, self.clock, self.ids
+                repos.identities,
+                self.hasher,
+                self.token_hasher,
+                self.clock,
+                self.ids,
+                verified_secrets=self.verified_secrets,
             )
             config = ConfigService(repos.config, self.clock)
             service_control = ServiceControlService(repos.services, self.clock)

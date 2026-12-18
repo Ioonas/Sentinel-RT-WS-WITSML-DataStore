@@ -138,6 +138,12 @@ class LogRepositoryPort(Protocol):
         decreasing: bool = False,
     ) -> int: ...
 
+    async def remove_curve_ranges(
+        self,
+        log_uid: str,
+        ranges: dict[str, tuple[datetime | Decimal, datetime | Decimal]],
+    ) -> int: ...
+
     async def remove_curve_values(
         self,
         log_uid: str,

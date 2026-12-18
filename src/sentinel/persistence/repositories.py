@@ -69,6 +69,9 @@ from sentinel.witsml_application.domain.models import (
 )
 from sentinel.witsml_application.ports import ListFilter
 
+# Tamaño de lote para listas IN (el protocolo de PostgreSQL admite 32 767 parámetros).
+_IN_CHUNK = 5000
+
 
 def _apply_common(row: Any, record: Any) -> None:
     row.uid = record.uid
@@ -578,23 +581,72 @@ class SqlAlchemyLogRepository:
         await self._session.flush()
         return changed
 
+    async def remove_curve_ranges(
+        self,
+        log_uid: str,
+        ranges: dict[str, tuple[datetime | Decimal, datetime | Decimal]],
+    ) -> int:
+        """Quita el valor de cada curva dentro de su rango, con una sola lectura.
+
+        Equivale a llamar ``remove_curve_values`` por curva, pero lee una vez las
+        filas del rango que cubre a todas las curvas (en un append al final del
+        log, ninguna) en lugar de una consulta por curva.
+        """
+        if not ranges:
+            return 0
+        log_id = await self._log_id(log_uid)
+        if log_id is None:
+            return 0
+        lows = [low for low, _ in ranges.values()]
+        highs = [high for _, high in ranges.values()]
+        stmt = select(LogSampleRow).where(LogSampleRow.log_id == log_id)
+        stmt = self._range_conditions(stmt, min(lows), max(highs))
+        changed = 0
+        for row in (await self._session.scalars(stmt)).all():
+            index = row.index_time if row.index_time is not None else row.index_value
+            values = dict(row.values or {})
+            removed = False
+            for mnemonic, (low, high) in ranges.items():
+                if mnemonic in values and low <= index <= high:
+                    values.pop(mnemonic)
+                    removed = True
+            if removed:
+                row.values = values
+                changed += 1
+        await self._session.flush()
+        return changed
+
     async def upsert_samples(
         self, log_uid: str, samples: list[LogSample], index_type: str
     ) -> tuple[int, int]:
         log_id = await self._log_id(log_uid)
         if log_id is None:
             raise LookupError("log no encontrado para muestras")
-        rows = (
-            await self._session.scalars(
-                select(LogSampleRow).where(LogSampleRow.log_id == log_id)
-            )
-        ).all()
+        # Solo se leen las filas con los índices que llegan y el último orden: agregar
+        # una fila cuesta lo mismo con diez filas previas que con cien mil.
+        column = LogSampleRow.index_time if index_type == "time" else LogSampleRow.index_value
+        keys = list(
+            {
+                key
+                for sample in samples
+                if (key := sample.index_time if index_type == "time" else sample.index_value)
+                is not None
+            }
+        )
         existing: dict[Any, LogSampleRow] = {}
-        next_order = 0
-        for row in rows:
-            key = row.index_time if index_type == "time" else row.index_value
-            existing[key] = row
-            next_order = max(next_order, row.sample_order + 1)
+        for start in range(0, len(keys), _IN_CHUNK):
+            chunk = keys[start : start + _IN_CHUNK]
+            rows = await self._session.scalars(
+                select(LogSampleRow)
+                .where(LogSampleRow.log_id == log_id)
+                .where(column.in_(chunk))
+            )
+            for row in rows:
+                existing[row.index_time if index_type == "time" else row.index_value] = row
+        last_order = await self._session.scalar(
+            select(func.max(LogSampleRow.sample_order)).where(LogSampleRow.log_id == log_id)
+        )
+        next_order = 0 if last_order is None else last_order + 1
         inserted = 0
         updated = 0
         for sample in samples:
@@ -793,23 +845,37 @@ class SqlAlchemyTrajectoryRepository:
         )
         if trajectory_id is None:
             return
-        await self._session.execute(
-            delete(TrajectoryStationRow).where(
-                TrajectoryStationRow.trajectory_id == trajectory_id
-            )
-        )
-        for order, station in enumerate(stations):
-            self._session.add(
-                TrajectoryStationRow(
-                    trajectory_id=trajectory_id,
-                    station_order=order,
-                    md=station.md,
-                    incl=station.incl,
-                    azi=station.azi,
-                    tvd=station.tvd,
-                    xml=station.xml,
+        # Se compara posición por posición y solo se escribe lo que cambió: agregar
+        # una estación al final es un INSERT, no reescribir toda la trayectoria.
+        rows = (
+            await self._session.scalars(
+                select(TrajectoryStationRow).where(
+                    TrajectoryStationRow.trajectory_id == trajectory_id
                 )
             )
+        ).all()
+        by_order = {row.station_order: row for row in rows}
+        for order, station in enumerate(stations):
+            fields = {
+                "md": station.md,
+                "incl": station.incl,
+                "azi": station.azi,
+                "tvd": station.tvd,
+                "xml": station.xml,
+            }
+            row = by_order.pop(order, None)
+            if row is None:
+                self._session.add(
+                    TrajectoryStationRow(
+                        trajectory_id=trajectory_id, station_order=order, **fields
+                    )
+                )
+                continue
+            for name, value in fields.items():
+                if getattr(row, name) != value:
+                    setattr(row, name, value)
+        for row in by_order.values():
+            await self._session.delete(row)
         await self._session.flush()
 
 

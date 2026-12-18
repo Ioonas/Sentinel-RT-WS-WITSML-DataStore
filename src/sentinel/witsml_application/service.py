@@ -388,8 +388,8 @@ class WitsmlStoreService:
 
             samples: list[LogSample]
             if latest is not None:
-                all_samples = await self._logs.list_samples(record.uid)
-                samples = self._latest_rows(record, all_samples, latest)
+                tail = await self._latest_window(record, latest)
+                samples = self._latest_rows(record, tail, latest)
                 if len(samples) > allowed:
                     samples = samples[:allowed]
                     truncated = True
@@ -449,10 +449,12 @@ class WitsmlStoreService:
             used = len(stations) or 1
             for old in xd.children(element, "trajectoryStation"):
                 element.remove(old)
+            station_elements = []
             for station in stations:
                 station_element = parse_xml(station.xml)
                 xd.ensure_namespace(station_element)
-                xd.append_group_child(element, station_element)
+                station_elements.append(station_element)
+            xd.append_group_children(element, station_elements)
             if stations:
                 self._apply_trajectory_header(record, element, stations)
         elif isinstance(record, TrajectoryRecord):
@@ -655,6 +657,32 @@ class WitsmlStoreService:
             element, "mdMx", xd.format_index_value(md_max), uom=record.md_uom,
             order=xd._TRAJECTORY_CHILD_ORDER,
         )
+
+    async def _latest_window(self, record: LogRecord, latest: int) -> list[LogSample]:
+        """Filas finales del log que bastan para los últimos ``latest`` valores por curva.
+
+        Antes se leía el log completo. Se lee una ventana al final (en el orden de
+        ``list_samples``) y se agranda solo si alguna curva tiene menos de ``latest``
+        valores en ella; el resultado de ``_latest_rows`` es el mismo que con todas
+        las filas, porque cada curva toma sus últimos valores dentro de un sufijo.
+        """
+        curves = [curve.mnemonic for curve in record.curves if not curve.is_index]
+        if not curves:
+            # Sin curvas declaradas las curvas salen de la primera fila: se lee todo.
+            return await self._logs.list_samples(record.uid)
+        window = max(64, latest * 4)
+        while True:
+            tail = await self._logs.list_samples(record.uid, latest=window)
+            if len(tail) < window:
+                return tail
+            counts = dict.fromkeys(curves, 0)
+            for sample in tail:
+                for mnemonic in curves:
+                    if sample.values.get(mnemonic) not in (None, ""):
+                        counts[mnemonic] += 1
+            if all(count >= latest for count in counts.values()):
+                return tail
+            window *= 4
 
     @classmethod
     def _latest_rows(
@@ -1562,10 +1590,7 @@ class WitsmlStoreService:
                     continue
                 low, high = current
                 ranges[mnemonic] = (min(low, index), max(high, index))
-        for mnemonic, (low, high) in ranges.items():
-            await self._logs.remove_curve_values(
-                record.uid, mnemonic, start=low, end=high
-            )
+        await self._logs.remove_curve_ranges(record.uid, ranges)
 
     async def _update_trajectory(
         self,
