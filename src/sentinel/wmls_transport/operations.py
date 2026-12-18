@@ -8,6 +8,7 @@ import unicodedata
 from sentinel import SCHEMA_VERSION
 from sentinel.identity_access.domain import Principal
 from sentinel.shared.errors import ValidationError
+from sentinel.witsml_application import request_rules as rules
 from sentinel.witsml_application.domain.codes import WmlsCode
 from sentinel.witsml_application.domain.errors import WitsmlError, as_witsml_error
 from sentinel.witsml_application.service import WitsmlStoreService
@@ -83,6 +84,40 @@ STORE_OPERATIONS = frozenset(
     {"WMLS_GetFromStore", "WMLS_AddToStore", "WMLS_UpdateInStore", "WMLS_DeleteFromStore"}
 )
 
+#: Tamaño máximo de XMLin o QueryIn (-1006). El envelope SOAP admite hasta
+#: 32 MiB en total (``parser._MAX_DOCUMENT_BYTES``).
+MAX_TEMPLATE_BYTES = 16 * 1024 * 1024
+
+#: Error de almacenamiento por operación (códigos -1001 a -1004).
+STORAGE_ERROR_CODES = {
+    "WMLS_AddToStore": WmlsCode.ERROR_ADDING,
+    "WMLS_GetFromStore": WmlsCode.ERROR_READING,
+    "WMLS_UpdateInStore": WmlsCode.ERROR_UPDATING,
+    "WMLS_DeleteFromStore": WmlsCode.ERROR_DELETING,
+}
+
+
+def storage_error_fields(
+    operation: str, *, timeout: bool, correlation_id: str
+) -> dict[str, str | int] | None:
+    """Respuesta WMLS ante un fallo de la base de datos, o ``None`` si no aplica.
+
+    Un tiempo de espera agotado (bloqueo o consulta cancelada) es -1005; otro
+    fallo es el error de almacenamiento de la operación (-1001 a -1004).
+    """
+    code = STORAGE_ERROR_CODES.get(operation)
+    if code is None:
+        return None
+    if timeout:
+        code = WmlsCode.TRANSACTION_TIMEOUT
+    from sentinel.witsml_application.domain.codes import base_message
+
+    message = (
+        f"{base_message(int(code))} La operación no se aplicó; "
+        f"correlación {correlation_id}."
+    )
+    return _ascii_fields(_error_fields(operation, int(code), message))
+
 
 def _ascii_fields(fields: dict[str, str | int]) -> dict[str, str | int]:
     """Garantiza ``SuppMsgOut`` en ASCII.
@@ -112,6 +147,7 @@ async def _execute(
     if operation == "WMLS_GetVersion":
         return {"Result": await service.get_version()}
 
+    rules.check_options_encoding(parameters.get("OptionsIn", ""))
     _validate_option_keywords(operation, parameters.get("OptionsIn", ""))
 
     if operation == "WMLS_GetCap":
@@ -144,6 +180,17 @@ async def _execute(
     object_type = (parameters.get("WMLtypeIn") or "").strip()
     if not object_type:
         raise WitsmlError(WmlsCode.MISSING_WMLTYPE)
+    rules.check_store_options(operation, object_type, parameters.get("OptionsIn"))
+    template = parameters.get("QueryIn") or parameters.get("XMLin") or ""
+    if len(template.encode("utf-8")) > MAX_TEMPLATE_BYTES:
+        raise WitsmlError(
+            WmlsCode.MAX_DOCUMENT_SIZE_EXCEEDED,
+            f"La plantilla supera el máximo de {MAX_TEMPLATE_BYTES // (1024 * 1024)} MiB; "
+            "divida los datos en varias peticiones.",
+        )
+    rules.check_capabilities(
+        parameters.get("CapabilitiesIn"), rules.template_version(template)
+    )
 
     if operation == "WMLS_GetFromStore":
         query = parameters.get("QueryIn") or ""

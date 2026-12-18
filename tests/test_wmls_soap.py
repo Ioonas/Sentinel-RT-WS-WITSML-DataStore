@@ -247,7 +247,7 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
             "OptionsIn": "",
         },
     )
@@ -261,7 +261,7 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
             "OptionsIn": "returnElements=id-only",
         },
     )
@@ -275,7 +275,8 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
             secret,
             {
                 "WMLtypeIn": "well",
-                "QueryIn": f'<wells xmlns="{WITSML_NS}"><well>{selection}</well></wells>',
+                "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1">'
+                f"<well>{selection}</well></wells>",
                 "OptionsIn": "returnElements=id-only",
             },
         )
@@ -297,7 +298,8 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
             secret,
             {
                 "WMLtypeIn": "well",
-                "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+                "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1">'
+                '<well uid="w-1"/></wells>',
                 "OptionsIn": options,
             },
         )
@@ -310,7 +312,7 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
         {
             "WMLtypeIn": "log",
             "QueryIn": (
-                f'<logs xmlns="{WITSML_NS}">'
+                f'<logs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 '<log uid="log-1" uidWell="w-1" uidWellbore="wb-1"/></logs>'
             ),
             "OptionsIn": "returnElements=all",
@@ -326,7 +328,7 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
             "OptionsIn": "",
         },
     )
@@ -335,26 +337,26 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
     deletions = (
         (
             "log",
-            f'<logs xmlns="{WITSML_NS}"><log uid="log-1" uidWell="w-1" '
+            f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="log-1" uidWell="w-1" '
             'uidWellbore="wb-1"/></logs>',
         ),
         (
             "mudLog",
-            f'<mudLogs xmlns="{WITSML_NS}"><mudLog uid="mud-1" uidWell="w-1" '
+            f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1"><mudLog uid="mud-1" uidWell="w-1" '
             'uidWellbore="wb-1"/></mudLogs>',
         ),
         (
             "trajectory",
-            f'<trajectorys xmlns="{WITSML_NS}">'
+            f'<trajectorys xmlns="{WITSML_NS}" version="1.4.1.1">'
             '<trajectory uid="tr-1" uidWell="w-1" uidWellbore="wb-1"/>'
             "</trajectorys>",
         ),
         (
             "wellbore",
-            f'<wellbores xmlns="{WITSML_NS}"><wellbore uid="wb-1" '
+            f'<wellbores xmlns="{WITSML_NS}" version="1.4.1.1"><wellbore uid="wb-1" '
             'uidWell="w-1"/></wellbores>',
         ),
-        ("well", f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>'),
+        ("well", f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>'),
     )
     for object_type, query in deletions:
         deleted = await soap(
@@ -371,7 +373,7 @@ async def test_wmls_discovery_and_crud(admin_client: AsyncClient, csrf: str) -> 
         secret,
         {
             "WMLtypeIn": "changeLog",
-            "QueryIn": f'<changeLogs xmlns="{WITSML_NS}"/>',
+            "QueryIn": f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1"/>',
             "OptionsIn": "",
         },
     )
@@ -452,10 +454,10 @@ async def test_wmls_request_object_selection_option_rules(
 
     # -428: QueryIn debe ser la plantilla mínima.
     for query in (
-        f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
-        f'<wells xmlns="{WITSML_NS}"><well><name>Well One</name></well></wells>',
-        f'<wells xmlns="{WITSML_NS}"><well/><well/></wells>',
-        f'<wells xmlns="{WITSML_NS}"><wellbore/></wells>',
+        f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
+        f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well><name>Well One</name></well></wells>',
+        f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well/><well/></wells>',
+        f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><wellbore/></wells>',
     ):
         rejected = await soap(
             admin_client,
@@ -476,7 +478,7 @@ async def test_wmls_request_object_selection_option_rules(
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
             "OptionsIn": "requestObjectSelectionCapability=none&returnElements=id-only",
         },
     )
@@ -558,7 +560,7 @@ async def test_update_log_accepts_official_index_type_alias(
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-3"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-3"/></wells>',
             "OptionsIn": "returnElements=all",
         },
     )
@@ -567,7 +569,7 @@ async def test_update_log_accepts_official_index_type_alias(
 
     def changed_query(value: str) -> str:
         return (
-            f'<wells xmlns="{WITSML_NS}"><well><commonData>'
+            f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well><commonData>'
             f"<dTimLastChange>{value}</dTimLastChange>"
             "</commonData></well></wells>"
         )
@@ -655,13 +657,13 @@ async def test_add_rejects_nonconforming_xml(
         secret,
         {
             "WMLtypeIn": "well",
-            # Falta version="1.4.1.1": el XSD oficial debe rechazarlo.
+            # Falta version="1.4.1.1": Store API §3.5.1, -468.
             "XMLin": f'<wells xmlns="{WITSML_NS}"><well uid="w-x">'
             "<name>No Version</name></well></wells>",
             "OptionsIn": "",
         },
     )
-    assert result(response) == -409
+    assert result(response) == -468
 
 
 async def test_wmls_uom_dictionary_validation(
@@ -833,35 +835,36 @@ async def test_wmls_cascaded_delete_removes_descendants(
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
             "OptionsIn": "cascadedDelete=true",
         },
     )
     assert result(deleted) == 1, field(deleted, "SuppMsgOut")
 
     reads = (
-        ("well", "well", f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>'),
+        ("well", "well", f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>'),
         (
             "wellbore",
             "wellbore",
-            f'<wellbores xmlns="{WITSML_NS}"><wellbore uidWell="w-1"/></wellbores>',
+            f'<wellbores xmlns="{WITSML_NS}" version="1.4.1.1">'
+            '<wellbore uidWell="w-1"/></wellbores>',
         ),
         (
             "log",
             "log",
-            f'<logs xmlns="{WITSML_NS}"><log uidWell="w-1" '
+            f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uidWell="w-1" '
             'uidWellbore="wb-1"/></logs>',
         ),
         (
             "mudLog",
             "mudLog",
-            f'<mudLogs xmlns="{WITSML_NS}"><mudLog uidWell="w-1" '
+            f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1"><mudLog uidWell="w-1" '
             'uidWellbore="wb-1"/></mudLogs>',
         ),
         (
             "trajectory",
             "trajectory",
-            f'<trajectorys xmlns="{WITSML_NS}"><trajectory uidWell="w-1" '
+            f'<trajectorys xmlns="{WITSML_NS}" version="1.4.1.1"><trajectory uidWell="w-1" '
             'uidWellbore="wb-1"/></trajectorys>',
         ),
     )
@@ -885,7 +888,7 @@ async def test_wmls_cascaded_delete_removes_descendants(
         secret,
         {
             "WMLtypeIn": "changeLog",
-            "QueryIn": f'<changeLogs xmlns="{WITSML_NS}"/>',
+            "QueryIn": f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1"/>',
             "OptionsIn": "",
         },
     )
@@ -945,7 +948,7 @@ async def test_wmls_cascaded_delete_removes_descendants(
         secret,
         {
             "WMLtypeIn": "wellbore",
-            "QueryIn": f'<wellbores xmlns="{WITSML_NS}">'
+            "QueryIn": f'<wellbores xmlns="{WITSML_NS}" version="1.4.1.1">'
             '<wellbore uid="wb-2" uidWell="w-2"/></wellbores>',
             "OptionsIn": "cascadedDelete=true",
         },
@@ -958,7 +961,7 @@ async def test_wmls_cascaded_delete_removes_descendants(
         secret,
         {
             "WMLtypeIn": "log",
-            "QueryIn": f'<logs xmlns="{WITSML_NS}"><log uid="log-2" '
+            "QueryIn": f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="log-2" '
             'uidWell="w-2" uidWellbore="wb-2"/></logs>',
             "OptionsIn": "returnElements=id-only",
         },
@@ -972,7 +975,7 @@ async def test_wmls_cascaded_delete_removes_descendants(
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-2"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-2"/></wells>',
             "OptionsIn": "returnElements=id-only",
         },
     )
@@ -1016,7 +1019,7 @@ async def test_cascade_refused_names_missing_account_permission(
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
             "OptionsIn": "cascadedDelete=true",
         },
         username="acme.plain",
@@ -1047,20 +1050,20 @@ async def test_read_outputs_conform_to_official_xsd(
         assert result(added) == 1, (object_type, field(added, "SuppMsgOut"))
 
     queries = {
-        "well": f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>',
+        "well": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>',
         "wellbore": (
-            f'<wellbores xmlns="{WITSML_NS}"><wellbore uid="wb-1" '
+            f'<wellbores xmlns="{WITSML_NS}" version="1.4.1.1"><wellbore uid="wb-1" '
             'uidWell="w-1"/></wellbores>'
         ),
         "log": (
-            f'<logs xmlns="{WITSML_NS}"><log uid="log-1" uidWell="w-1" '
+            f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="log-1" uidWell="w-1" '
             'uidWellbore="wb-1"/></logs>'
         ),
         "trajectory": (
-            f'<trajectorys xmlns="{WITSML_NS}"><trajectory uid="tr-1" '
+            f'<trajectorys xmlns="{WITSML_NS}" version="1.4.1.1"><trajectory uid="tr-1" '
             'uidWell="w-1" uidWellbore="wb-1"/></trajectorys>'
         ),
-        "changeLog": f'<changeLogs xmlns="{WITSML_NS}"/>',
+        "changeLog": f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1"/>',
     }
     validator = LxmlXsdValidator()
     assert validator.available

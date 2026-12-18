@@ -10,10 +10,12 @@ import uuid
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import PlainTextResponse
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from sentinel.bootstrap.container import Container
 from sentinel.shared.errors import ValidationError
-from sentinel.wmls_transport.operations import execute
+from sentinel.wmls_transport.operations import execute, storage_error_fields
 from sentinel.wmls_transport.soap import (
     SoapEnvelopeError,
     build_fault,
@@ -95,12 +97,37 @@ async def wmls_endpoint(request: Request) -> Response:
             )
     except ValidationError as exc:
         return _fault(request, str(exc), status_code=400)
+    except SQLAlchemyError as exc:
+        # La transacción ya se revirtió al salir de ``container.request``.
+        logger.exception("Error de base de datos en WMLS (correlación %s)", correlation_id)
+        fields = storage_error_fields(
+            soap_request.operation,
+            timeout=_is_timeout(exc),
+            correlation_id=correlation_id,
+        )
+        if fields is None:
+            return _fault(request, "Error interno del servidor WMLS.", status_code=500)
+        response = build_response(soap_request.operation, fields)
+        return _respond(request, response, headers={"X-Correlation-ID": correlation_id})
     except Exception:  # noqa: BLE001 - se registra sin secretos
         logger.exception("Error no controlado en WMLS (correlación %s)", correlation_id)
         return _fault(request, "Error interno del servidor WMLS.", status_code=500)
 
     response = build_response(soap_request.operation, fields)
     return _respond(request, response, headers={"X-Correlation-ID": correlation_id})
+
+
+#: SQLSTATE de PostgreSQL para consulta cancelada por tiempo y bloqueo no disponible.
+_TIMEOUT_SQLSTATES = frozenset({"57014", "55P03"})
+
+
+def _is_timeout(exc: SQLAlchemyError) -> bool:
+    if isinstance(exc, PoolTimeoutError):
+        return True
+    if isinstance(exc, DBAPIError):
+        state = getattr(exc.orig, "sqlstate", None) or getattr(exc.orig, "pgcode", None)
+        return state in _TIMEOUT_SQLSTATES
+    return False
 
 
 def _is_https(request: Request, require_https: bool, trust_forwarded: bool) -> bool:

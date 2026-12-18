@@ -73,7 +73,10 @@ async def _add_well_and_wellbore(client: AsyncClient, name: str, secret: str) ->
 async def _count(client: AsyncClient, name: str, secret: str, wmls_type: str) -> int:
     listed = await _call(
         client, name, secret, "WMLS_GetFromStore",
-        {"WMLtypeIn": wmls_type, "QueryIn": f"<{wmls_type}s><{wmls_type}/></{wmls_type}s>",
+        {"WMLtypeIn": wmls_type, "QueryIn": (
+            f"<{wmls_type}s xmlns='{WITSML_NS}' version='1.4.1.1'>"
+            f"<{wmls_type}/></{wmls_type}s>"
+        ),
          "OptionsIn": "returnElements=all", "CapabilityIn": ""},
     )
     assert result(listed) == int(WmlsCode.SUCCESS), listed.text
@@ -107,7 +110,10 @@ async def test_cuenta_no_ve_ni_cambia_objetos_ajenos(admin_client: AsyncClient, 
     deleted = await _call(
         admin_client, "ajena.lectura", secret_b, "WMLS_DeleteFromStore",
         {"WMLtypeIn": "wellbore",
-         "QueryIn": "<wellbores><wellbore uid='wb-1' uidWell='w-1'/></wellbores>",
+         "QueryIn": (
+             f"<wellbores xmlns='{WITSML_NS}' version='1.4.1.1'>"
+             "<wellbore uid='wb-1' uidWell='w-1'/></wellbores>"
+         ),
          "OptionsIn": ""},
     )
     assert result(deleted) == int(WmlsCode.OBJECT_NOT_EXIST)

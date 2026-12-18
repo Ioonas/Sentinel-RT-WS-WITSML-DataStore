@@ -57,7 +57,10 @@ async def test_update_y_delete_fuera_de_alcance(admin_client: AsyncClient, csrf:
         "WMLS_DeleteFromStore",
         {
             "WMLtypeIn": "wellbore",
-            "QueryIn": "<wellbores><wellbore uid='wb-1' uidWell='w-1'/></wellbores>",
+            "QueryIn": (
+                "<wellbores xmlns='http://www.witsml.org/schemas/1series' version='1.4.1.1'>"
+                "<wellbore uid='wb-1' uidWell='w-1'/></wellbores>"
+            ),
             "OptionsIn": "",
         },
     )
@@ -89,7 +92,10 @@ async def test_sin_permiso_de_escritura_ni_borrado(admin_client: AsyncClient, cs
         "WMLS_DeleteFromStore",
         {
             "WMLtypeIn": "wellbore",
-            "QueryIn": "<wellbores><wellbore uid='wb-1' uidWell='w-1'/></wellbores>",
+            "QueryIn": (
+                "<wellbores xmlns='http://www.witsml.org/schemas/1series' version='1.4.1.1'>"
+                "<wellbore uid='wb-1' uidWell='w-1'/></wellbores>"
+            ),
             "OptionsIn": "",
         },
     )

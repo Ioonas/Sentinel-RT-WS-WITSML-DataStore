@@ -35,7 +35,7 @@ class SoapRequest:
 
 def parse_soap_request(payload: bytes, soap_action: str | None = None) -> SoapRequest:
     try:
-        root = parse_xml(payload)
+        root = parse_xml(payload, huge_tree=True)
     except ValidationError as exc:
         # Cualquier cuerpo ilegible (incluido uno comprimido no anunciado) se
         # informa como fault SOAP 400, no como error de validación JSON.

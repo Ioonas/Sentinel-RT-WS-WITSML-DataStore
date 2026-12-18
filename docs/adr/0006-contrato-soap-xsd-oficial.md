@@ -100,6 +100,41 @@
   punto de guardado: si la operación devuelve error, sus cambios parciales se
   deshacen y el evento de auditoría se guarda igual.
 
+## Códigos del Apéndice A y borrado de nodos (18/12/2026)
+
+- Las reglas "MUST [else error -NNN]" de la Store API que el XSD no cubre viven
+  en `witsml_application/request_rules.py` y se aplican antes del XSD, para que
+  el cliente reciba el código específico y no `-409`. Las pruebas están en
+  `tests/test_codigos_catalogo.py` (un caso por regla) y
+  `tests/test_borrado_cascada.py`.
+- Plantillas: raíz plural (`-401`), namespace WITSML (`-403`), atributo
+  `version` (`-468`) y `WMLtypeIn` igual al tipo de la raíz (`-486`). Antes el
+  servidor aceptaba plantillas sin namespace ni `version`; se decidió seguir el
+  estándar porque la certificación siempre los envía.
+- `OptionsIn`: `clave=valor` separados por `;` sin espacios (`-411`),
+  `maxReturnNodes` mayor que cero (`-402`), `compressionMethod` distinto de
+  `none` (`-442`), `intervalRangeInclusion` solo en mudLog (`-1055`).
+  `cascadedDelete=true` con la capacidad desactivada en el servidor es `-442`
+  (antes `-414`); sin el permiso de la cuenta sigue siendo `-414`.
+- `CapabilitiesIn`: `-466`, `-467`, `-465`, `-404` y `-473`. Una plantilla mayor
+  de 16 MiB es `-1006`; un fallo de PostgreSQL responde `-1001` a `-1004` según
+  la operación, o `-1005` si es un tiempo de espera, en lugar de un fault 500.
+- `DeleteFromStore` borra un solo objeto por petición (`-444`). Los lotes de
+  `UpdateInStore` se mantienen por el criterio 18 y el ADR 0008, aunque el
+  estándar también pide `-444` ahí.
+- Borrado de nodos (§6.5.4.1): un elemento vacío borra solo ese elemento.
+  Antes la plantilla `<well uid="w-1"><country/></well>` borraba el pozo
+  completo, y con `cascadedDelete=true` también sus descendientes. Un contenedor
+  sin uid no se borra vacío (`-419`), un obligatorio tampoco (`-420`) y de un
+  recurrente obligatorio queda al menos un nodo (`-421`). La curva índice de un
+  log no se puede borrar (`-1052`); antes se aceptaba y el log quedaba sin
+  índice.
+- No se emiten: `-472` (User-Agent) y `-485` (frecuencia de consulta), por
+  decisión del 18/12/2026; `-426` y `-479`, porque el servidor no admite
+  compresión del cliente; `-410`, `-430`, `-431`, `-474` y `-477`, porque no se
+  distinguen de otros códigos o no aplican a este servidor; `-1007`, `-1021` y
+  `-1053`, sin condición definida.
+
 ## Alternativas descartadas
 
 - Publicar un WSDL propio: impediría la validación de interoperabilidad contra

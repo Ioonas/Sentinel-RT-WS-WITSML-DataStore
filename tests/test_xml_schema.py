@@ -26,19 +26,22 @@ def test_parser_rejects_doctype_and_entities() -> None:
     with pytest.raises(ValidationError):
         parse_xml(
             '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///c:/">]>'
-            f'<wells xmlns="{WITSML_NS}"><well uid="&xxe;"/></wells>'
+            f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="&xxe;"/></wells>'
         )
     with pytest.raises(ValidationError):
         parse_xml(
             '<?xml version="1.0"?><!DOCTYPE wells [<!ENTITY xxe "boom">]>'
-            f'<wells xmlns="{WITSML_NS}"><well uid="&xxe;"/></wells>'
+            f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="&xxe;"/></wells>'
         )
     with pytest.raises(ValidationError):
-        parse_xml(f'<wells xmlns="{WITSML_NS}"><well uid="a">&undefined;</well></wells>')
+        parse_xml(
+            f'<wells xmlns="{WITSML_NS}" version="1.4.1.1">'
+            '<well uid="a">&undefined;</well></wells>'
+        )
 
 
 def test_roundtrip_preserves_namespace() -> None:
-    root = parse_xml(f'<wells xmlns="{WITSML_NS}"><well uid="w-1"/></wells>')
+    root = parse_xml(f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="w-1"/></wells>')
     xd.ensure_namespace(root)
     xml = serialize(root)
     assert WITSML_NS in xml
@@ -91,7 +94,8 @@ def test_parse_options_and_queries() -> None:
     assert xd.option_value("dataVersion=1.4.1.1", "dataVersion") == "1.4.1.1"
 
     queries = xd.parse_queries(
-        f'<wells xmlns="{WITSML_NS}"><well uid="w-1"><name>Alpha</name></well></wells>',
+        f'<wells xmlns="{WITSML_NS}" version="1.4.1.1">'
+        '<well uid="w-1"><name>Alpha</name></well></wells>',
         "well",
     )
     assert queries[0].uid == "w-1"
@@ -166,7 +170,7 @@ def test_change_log_serialization() -> None:
 
 def test_parse_log_data_accepts_repeated_data_elements() -> None:
     root = parse_xml(
-        f'<logs xmlns="{WITSML_NS}"><log uid="l" uidWell="w" uidWellbore="wb">'
+        f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="l" uidWell="w" uidWellbore="wb">'
         "<indexType>date time</indexType><indexCurve>TIME</indexCurve>"
         "<logData><mnemonicList>TIME,C1</mnemonicList>"
         "<unitList>unitless,m</unitList>"

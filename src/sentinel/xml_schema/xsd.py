@@ -14,6 +14,7 @@ operación. Si el directorio oficial no está instalado, el bootstrap utiliza
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +33,51 @@ _OPERATION_VARIANTS: dict[str, str] = {
     "read": "xsd_schemas",
 }
 _FALLBACK_VARIANTS = ("xsd_schemas", "generated_write_schemas", "generated_update_schemas")
+
+
+class SchemaValidationError(ValidationError):
+    """El documento no cumple el XSD.
+
+    ``missing_required`` indica que todos los errores son elementos o atributos
+    obligatorios que faltan (Store API -484), no contenido mal formado (-409).
+    """
+
+    def __init__(self, message: str, *, missing_required: bool = False) -> None:
+        super().__init__(message)
+        self.missing_required = missing_required
+
+
+_EXPECTED_ONE = re.compile(r"Expected is \( \{[^}]*\}(\w+) \)")
+
+
+def _is_missing_required(document: etree._Element, error: object) -> bool:
+    """El error de lxml describe un obligatorio ausente.
+
+    lxml informa "Missing child element(s)" cuando el elemento acaba antes de
+    tiempo, y "This element is not expected. Expected is ( X )" cuando aparece
+    otro elemento donde debía ir X; en el segundo caso solo cuenta como faltante
+    si el padre no tiene ningún hijo X (si lo tiene, es un error de orden).
+    """
+    message = getattr(error, "message", "") or ""
+    if "Missing child element" in message or "is required but missing" in message:
+        return True
+    match = _EXPECTED_ONE.search(message)
+    if "is not expected" not in message or match is None:
+        return False
+    try:
+        found = document.getroottree().xpath(getattr(error, "path", "") or "")
+    except etree.XPathError:
+        return False
+    if not found or not isinstance(found[0], etree._Element):
+        return False
+    parent = found[0].getparent()
+    if parent is None:
+        return False
+    expected = match.group(1)
+    return not any(
+        isinstance(item.tag, str) and etree.QName(item).localname == expected
+        for item in parent
+    )
 
 
 class SchemaValidator(Protocol):
@@ -70,10 +116,13 @@ class LxmlXsdValidator:
         if schema is None:
             return
         if not schema.validate(document):
-            errors = "; ".join(
-                f"línea {error.line}: {error.message}" for error in schema.error_log
+            entries = list(schema.error_log)
+            errors = "; ".join(f"línea {error.line}: {error.message}" for error in entries)
+            raise SchemaValidationError(
+                f"El XML no cumple el XSD 1.4.1.1: {errors}",
+                missing_required=bool(entries)
+                and all(_is_missing_required(document, error) for error in entries),
             )
-            raise ValidationError(f"El XML no cumple el XSD 1.4.1.1: {errors}")
 
     def _schema(self, object_type: str, operation: str) -> etree.XMLSchema | None:
         key = (object_type, operation)

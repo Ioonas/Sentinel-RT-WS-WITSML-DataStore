@@ -26,15 +26,20 @@ def _as_bytes(data: str | bytes) -> bytes:
     return raw
 
 
-def parse_xml(data: str | bytes) -> etree._Element:
-    """Parsea un documento XML de forma segura."""
+def parse_xml(data: str | bytes, *, huge_tree: bool = False) -> etree._Element:
+    """Parsea un documento XML de forma segura.
+
+    ``huge_tree`` solo se usa para el envelope SOAP: XMLin viaja como un único
+    nodo de texto y libxml2 lo limita a 10 MB sin esa opción. El tamaño total
+    sigue acotado por ``_MAX_DOCUMENT_BYTES`` y no se admiten DTD ni entidades.
+    """
     raw = _as_bytes(data)
     parser = etree.XMLParser(
         resolve_entities=False,
         no_network=True,
         load_dtd=False,
         dtd_validation=False,
-        huge_tree=False,
+        huge_tree=huge_tree,
         remove_blank_text=False,
         recover=False,
     )

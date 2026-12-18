@@ -90,7 +90,7 @@ async def _log_rows(client: AsyncClient, secret: str, uid: str, bounds: str) -> 
     query = (
         f'<logs xmlns="{WITSML_NS}" version="1.4.1.1">'
         f'<log uid="{uid}" uidWell="w-1" uidWellbore="wb-1">{bounds}'
-        "<logData><data/></logData></log></logs>"
+        "<logData><mnemonicList/><data/></logData></log></logs>"
     )
     response = await soap(
         client,

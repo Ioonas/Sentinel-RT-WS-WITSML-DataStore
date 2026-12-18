@@ -23,6 +23,7 @@ from sentinel.identity_access.domain import Principal, WitsmlAction
 from sentinel.shared.clock import Clock
 from sentinel.shared.errors import ValidationError
 from sentinel.shared.ids import IdGenerator
+from sentinel.witsml_application import request_rules as rules
 from sentinel.witsml_application.audit_details import wmls_details
 from sentinel.witsml_application.domain.codes import WmlsCode, base_message
 from sentinel.witsml_application.domain.errors import (
@@ -56,6 +57,7 @@ from sentinel.witsml_application.ports import (
     object_key,
 )
 from sentinel.xml_schema import documents as xd
+from sentinel.xml_schema.namespaces import WITSML_NS
 from sentinel.xml_schema.objects import WRITABLE_TYPES, spec_for
 from sentinel.xml_schema.parser import parse_xml, serialize
 from sentinel.xml_schema.serializer import (
@@ -64,6 +66,7 @@ from sentinel.xml_schema.serializer import (
     build_capabilities,
     build_change_log,
 )
+from sentinel.xml_schema.xsd import SchemaValidationError
 
 #: Máximo de filas que se recorren para calcular min/max por curva en una
 #: respuesta ``header-only``. Los logs mayores usan su rango almacenado.
@@ -195,6 +198,8 @@ class WitsmlStoreService:
     ) -> StoreResult:
         spec_for(object_type)
         options = xd.parse_options(options_xml)
+        root = parse_xml(query_xml)
+        rules.check_template(root, object_type)
         if options.request_object_selection:
             self._validate_selection_request(object_type, query_xml, options_xml)
             return await self._selection_capability(principal, object_type)
@@ -219,6 +224,7 @@ class WitsmlStoreService:
             raise WitsmlError(WmlsCode.INVALID_OPTION_FOR_GROWING_ONLY)
         if mode == "latest-change-only":
             raise WitsmlError(WmlsCode.INVALID_OPTION_FOR_CHANGELOG)
+        rules.check_query(root, object_type, mode)
         private_only = self._private_group_only(options.request_private_group_only)
         queries = xd.parse_queries(query_xml, object_type)
         config = await self._config.get()
@@ -779,6 +785,9 @@ class WitsmlStoreService:
             raise WitsmlError(WmlsCode.INSUFFICIENT_RIGHTS)
         options = xd.parse_options(options_xml)
         latest_only = options.return_elements == "latest-change-only"
+        root = parse_xml(query_xml)
+        rules.check_template(root, "changeLog")
+        rules.check_query(root, "changeLog", options.return_elements)
         queries = xd.parse_queries(query_xml, "changeLog")
         merged: dict[
             tuple[str, str, str | None, str | None], list[ChangeLogRecord]
@@ -985,7 +994,8 @@ class WitsmlStoreService:
         if object_type == "well":
             uid_value = xd.normalize_uid(uid or "") or self._ids.new_uid()
             xml = (
-                f'<wells version="1.4.1.1"><well uid="{escape(uid_value)}">'
+                f'<wells xmlns="{WITSML_NS}" version="{SCHEMA_VERSION}">'
+                f'<well uid="{escape(uid_value)}">'
                 f"<name>{escape(name)}</name>{extra}</well></wells>"
             )
         elif object_type == "wellbore":
@@ -995,7 +1005,7 @@ class WitsmlStoreService:
             parent = await self._wells.get(uid_well)
             uid_value = xd.normalize_uid(uid or "") or self._ids.new_uid()
             xml = (
-                f'<wellbores version="1.4.1.1">'
+                f'<wellbores xmlns="{WITSML_NS}" version="{SCHEMA_VERSION}">'
                 f'<wellbore uid="{escape(uid_value)}" uidWell="{escape(uid_well)}">'
                 f"<nameWell>{escape(parent.name or uid_well)}</nameWell>"
                 f"<name>{escape(name)}</name>{extra}</wellbore></wellbores>"
@@ -1011,15 +1021,23 @@ class WitsmlStoreService:
         if object_type not in WRITABLE_TYPES:
             raise WitsmlError(WmlsCode.OBJECT_TYPE_NOT_SUPPORTED)
         root = parse_xml(xml_in)
+        rules.check_template(root, object_type)
         xd.ensure_namespace(root)
-        self._uom.validate(root)
-        self._validator.validate_document(object_type, root, operation="write")
         spec = spec_for(object_type)
         elements = [item for item in root if xd.localname(item) == spec.name]
         if not elements:
             raise WitsmlError(
                 WmlsCode.MISSING_UID, f"XMLin no contiene elementos <{spec.name}>."
             )
+        for element in elements:
+            rules.check_add_object(element, object_type)
+        self._uom.validate(root)
+        try:
+            self._validator.validate_document(object_type, root, operation="write")
+        except SchemaValidationError as exc:
+            if exc.missing_required:
+                raise WitsmlError(WmlsCode.MISSING_REQUIRED_DATA, exc.message) from exc
+            raise
         config = await self._config.get()
         now = self._clock.now()
         uids: list[str] = []
@@ -1287,13 +1305,19 @@ class WitsmlStoreService:
         if object_type not in WRITABLE_TYPES:
             raise WitsmlError(WmlsCode.OBJECT_TYPE_NOT_SUPPORTED)
         root = parse_xml(xml_in)
+        rules.check_template(root, object_type)
         xd.ensure_namespace(root)
-        self._uom.validate(root)
-        self._validator.validate_document(object_type, root, operation="update")
         spec = spec_for(object_type)
         elements = [item for item in root if xd.localname(item) == spec.name]
         if not elements:
             raise WitsmlError(WmlsCode.MISSING_UID)
+        for element in elements:
+            rules.check_update_object(element, object_type)
+        self._uom.validate(root)
+        try:
+            self._validator.validate_document(object_type, root, operation="update")
+        except SchemaValidationError as exc:
+            raise WitsmlError(WmlsCode.UPDATE_TEMPLATE_NONCONFORMING, exc.message) from exc
         config = await self._config.get()
         prepared: list[
             tuple[etree._Element, str, str | None, str | None, StoredObject]
@@ -1431,6 +1455,9 @@ class WitsmlStoreService:
                 "Log direction cannot change after creation.",
             )
 
+        rules.check_log_update_columns(
+            incoming, (curve.mnemonic for curve in record.curves), record.index_curve
+        )
         incoming_curves = xd.parse_log_curves(incoming, index_curve=record.index_curve)
         self._check_index_curve_type(incoming, record.index_curve, record.index_type)
         if incoming_curves:
@@ -1668,16 +1695,17 @@ class WitsmlStoreService:
     # ------------------------------------------------------------------
     @staticmethod
     def _require_cascade(principal: Principal, config: ServerConfig) -> None:
-        """Falla con -414 y un motivo distinto según qué condición no se cumple.
+        """Comprueba que se pueda borrar en cascada.
 
-        Primero se revisa la configuración del servidor, porque si no publica
-        ``cascadedDelete`` ninguna cuenta puede borrar en cascada.
+        Si el servidor no publica ``cascadedDelete`` en su capServer, el keyword
+        no está soportado (-442, Store API §6.1.7). Si lo publica pero la cuenta
+        no tiene el permiso, es -414.
         """
         prefix = base_message(int(WmlsCode.INSUFFICIENT_RIGHTS))
         if not config.cascaded_delete:
             raise WitsmlError(
-                WmlsCode.INSUFFICIENT_RIGHTS,
-                f"{prefix} El servidor no publica cascadedDelete "
+                WmlsCode.KEYWORD_NOT_SUPPORTED_BY_SERVER,
+                "El servidor no publica cascadedDelete en su capServer "
                 "(configuración del servidor desactivada).",
             )
         if not principal.can_cascade_delete:
@@ -1699,8 +1727,6 @@ class WitsmlStoreService:
         started = time.perf_counter()
         options = xd.parse_options(options_xml)
         try:
-            if options.cascaded_delete:
-                self._require_cascade(principal, await self._config.get())
             async with self._atomic():
                 result = await self._delete(
                     principal,
@@ -1753,11 +1779,17 @@ class WitsmlStoreService:
         if object_type not in WRITABLE_TYPES:
             raise WitsmlError(WmlsCode.OBJECT_TYPE_NOT_SUPPORTED)
         root = parse_xml(query_xml)
+        rules.check_template(root, object_type)
         xd.ensure_namespace(root)
+        rules.check_single_object(root, object_type)
         spec = spec_for(object_type)
         elements = [item for item in root if xd.localname(item) == spec.name]
         if not elements:
             raise WitsmlError(WmlsCode.MISSING_UID)
+        for element in elements:
+            rules.check_delete_object(element, object_type)
+        if cascade:
+            self._require_cascade(principal, await self._config.get())
         prepared_delete: list[
             tuple[etree._Element, str, str | None, str | None, StoredObject]
         ] = []
@@ -1795,14 +1827,20 @@ class WitsmlStoreService:
             stored = parse_xml(existing.xml)
             xd.ensure_namespace(stored)
             attribute_changed = xd.apply_attribute_deletions(stored, element)
-            curve_mnemonics = [
-                mnemonic
-                for item in xd.children(element, "logCurveInfo")
-                if (mnemonic := (xd.text_of(item, "mnemonic") or xd.attr(item, "uid")))
-            ]
+            is_log = isinstance(existing, LogRecord)
+            curve_mnemonics = self._curves_to_delete(stored, element)
+            if is_log:
+                assert isinstance(existing, LogRecord)
+                index = existing.index_curve.lower()
+                if any(mnemonic.lower() == index for mnemonic in curve_mnemonics):
+                    raise WitsmlError(
+                        WmlsCode.DELETING_INDEX_CURVE,
+                        f"La curva índice '{existing.index_curve}' no se puede borrar; "
+                        "borre el log completo.",
+                    )
+            subnodes = rules.requests_subnode_deletion(element, object_type)
             start, end = xd.index_bounds(element)
             has_range = xd.has_index_bounds(element)
-            is_log = isinstance(existing, LogRecord)
             is_mudlog = isinstance(existing, MudLogRecord)
             mudlog_nodes = (
                 xd.mudlog_data_nodes(element) if is_mudlog else []
@@ -1813,6 +1851,7 @@ class WitsmlStoreService:
             )
             partial = (
                 attribute_changed
+                or subnodes
                 or (is_log and (curve_mnemonics or has_range))
                 or (is_mudlog and bool(mudlog_nodes))
                 or bool(station_nodes)
@@ -1832,6 +1871,9 @@ class WitsmlStoreService:
                 )
                 deleted += 1
                 continue
+
+            if subnodes:
+                self._delete_subnodes(object_type, stored, element)
 
             if is_log:
                 record = existing  # type: ignore[assignment]
@@ -1917,6 +1959,62 @@ class WitsmlStoreService:
         return StoreResult(
             code=int(WmlsCode.SUCCESS),
             supp_msg=xd.make_supp_msg([], [f"{total} object(s) deleted."]),
+        )
+
+    @staticmethod
+    def _curves_to_delete(stored: etree._Element, element: etree._Element) -> list[str]:
+        """Mnemónicos de las curvas que pide borrar la plantilla.
+
+        Una curva se señala por ``mnemonic`` o por su ``uid``; el uid se traduce
+        al mnemónico guardado para borrar sus valores.
+        """
+        by_uid = {
+            (xd.attr(item, "uid") or "").lower(): xd.text_of(item, "mnemonic")
+            for item in xd.children(stored, "logCurveInfo")
+        }
+        mnemonics: list[str] = []
+        for item in xd.children(element, "logCurveInfo"):
+            mnemonic = xd.text_of(item, "mnemonic") or by_uid.get(
+                (xd.attr(item, "uid") or "").lower()
+            )
+            mnemonic = mnemonic or xd.attr(item, "uid")
+            if mnemonic:
+                mnemonics.append(mnemonic)
+        return mnemonics
+
+    def _write_errors(
+        self, object_type: str, element: etree._Element
+    ) -> SchemaValidationError | None:
+        """Error XSD del objeto ``element`` contra el esquema write, o ``None``."""
+        container = xd.new_container(object_type)
+        container.append(etree.fromstring(etree.tostring(element)))
+        try:
+            self._validator.validate_document(object_type, container, operation="write")
+        except SchemaValidationError as exc:
+            return exc
+        return None
+
+    def _delete_subnodes(
+        self, object_type: str, stored: etree._Element, element: etree._Element
+    ) -> None:
+        """Borra los nodos vacíos de la plantilla sin dejar el objeto incompleto.
+
+        Un obligatorio no recurrente no se puede borrar (-420); de uno recurrente
+        debe quedar al menos un nodo (-421). Solo se comprueba si el objeto
+        guardado cumplía el esquema antes del borrado.
+        """
+        valid_before = self._write_errors(object_type, stored) is None
+        removed = rules.delete_subnodes(stored, element, object_type)
+        if not removed or not valid_before:
+            return
+        error = self._write_errors(object_type, stored)
+        if error is None:
+            return
+        recurring = any("[uid=" in path.rsplit("/", 1)[-1] for path in removed)
+        code = WmlsCode.MUST_RETAIN_RECURRING if recurring else WmlsCode.EMPTY_MANDATORY_NODE
+        raise WitsmlError(
+            code,
+            f"{base_message(int(code))} Nodos: {', '.join(removed)}.",
         )
 
     @staticmethod
@@ -2085,6 +2183,17 @@ class WitsmlStoreService:
                 WmlsCode.MISSING_PARENT,
                 f"No existe el objeto padre {parent_type} uid={uid}.",
             )
+        # Store API §6.4.4.1: el uid del padre debe venir con las mismas
+        # mayúsculas que el guardado, aunque la búsqueda no las distinga.
+        given = (uid, uid_well) if parent_type == "wellbore" else (uid,)
+        stored = (parent.uid, parent.uid_well) if parent_type == "wellbore" else (parent.uid,)
+        for sent, kept in zip(given, stored, strict=True):
+            if sent is not None and kept is not None and sent != kept:
+                raise WitsmlError(
+                    WmlsCode.INCORRECT_CASE_PARENT_UID,
+                    f"El uid del padre '{sent}' no coincide en mayúsculas con el "
+                    f"guardado '{kept}'.",
+                )
 
     async def _assert_no_children(
         self, object_type: str, record: StoredObject

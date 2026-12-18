@@ -266,6 +266,214 @@ BASE_MESSAGES: dict[int, str] = {
     WmlsCode.ERROR_DELETING: "Error deleting data from data store.",
     WmlsCode.TRANSACTION_TIMEOUT: "Transaction timeout error.",
     WmlsCode.MAX_DOCUMENT_SIZE_EXCEEDED: "Max document size exceeded.",
+    # Textos del Apéndice A de la Store API 1.4.1 (y de los códigos propietarios).
+    WmlsCode.MISSING_ELEMENT_UID_FOR_DELETE: (
+        'For WMLS_DeleteFromStore, if an element with a uid attribute in the schema is '
+        'specified then it must also be specified with a value for its uid attribute.'
+    ),
+    WmlsCode.EMPTY_NON_RECURRING: (
+        'For WMLS_DeleteFromStore, an empty non-recurring container-element with no '
+        'unique identifier in the schema or an empty value for logData must not be '
+        'specified.'
+    ),
+    WmlsCode.EMPTY_MANDATORY_NODE: (
+        'For WMLS_DeleteFromStore, an empty node must not be specified for a non-'
+        'recurring element or attribute that is mandatory in the write schema.'
+    ),
+    WmlsCode.MUST_RETAIN_RECURRING: (
+        'For WMLS_DeleteFromStore, a recurring element that is mandatory in the write '
+        'schema must retain at least one occurrence after the deletion.'
+    ),
+    WmlsCode.INVALID_OPTION_FOR_GROWING_ONLY: (
+        "For WMLS_GetFromStore, the OptionsIn keyword 'returnElements' must not specify a"
+        ' value of "header-only" or "data-only" for a non-growing data-object.'
+    ),
+    WmlsCode.COMPRESSED_INPUT_NONCONFORMING: (
+        'The input template must conform to the appropriate derived schema after '
+        'uncompressing the string.'
+    ),
+    WmlsCode.RECURRING_LOG_DATA: (
+        'For WMLS_GetFromStore, the logData section must not recur when retrieving data.'
+    ),
+    WmlsCode.DATA_ITEM_NOT_SUPPORTED: (
+        'A client must specify an item for data-item selection that the server supports.'
+    ),
+    WmlsCode.DATA_OBJECT_ITEM_NOT_SUPPORTED: (
+        'A client must specify an item (element or attribute) for data-object selection '
+        'that the server supports.'
+    ),
+    WmlsCode.MISSING_COLUMN_IDENTIFIERS: (
+        'For updating systematically growing data, if data-nodes are specified then the '
+        'column-identifiers (mnemonic) must be specified in the data-column-list.'
+    ),
+    WmlsCode.INDEX_RANGE_SPECIFIED: (
+        'When an update adds a new column-identifier to a systematically growing data-'
+        'object, a structural-range must not also be specified.'
+    ),
+    WmlsCode.COLUMN_IDENTIFIER_SPECIFIED: (
+        'For WMLS_DeleteFromStore with a systematically growing data-object, a column-'
+        'identifier must not be specified in the data-column-list (mnemonicList).'
+    ),
+    WmlsCode.RECURRING_ITEMS_INCONSISTENT: (
+        'When multiple selection criteria is are included in a recurring element, the '
+        'same selection items must exist in each recurring node.'
+    ),
+    WmlsCode.RECURRING_ITEMS_EMPTY: (
+        'When multiple selection criteria is are included in a recurring pattern, an '
+        'empty value must not be specified.'
+    ),
+    WmlsCode.KEYWORD_NOT_SUPPORTED_BY_FUNCTION: (
+        'The OptionsIn value must be a recognized keyword for that function.'
+    ),
+    WmlsCode.INVALID_KEYWORD_VALUE: (
+        'The value specified with an OptionsIn keyword must be a recognized value for '
+        'that keyword.'
+    ),
+    WmlsCode.KEYWORD_NOT_SUPPORTED_BY_SERVER: (
+        'A client must not specify an OptionsIn keyword that is not supported by the '
+        'server.'
+    ),
+    WmlsCode.MULTIPLE_OBJECTS: 'The input template must not specify more than one data-object.',
+    WmlsCode.EMPTY_NEW_ELEMENTS: (
+        'For WMLS_UpdateInStore, new elements or attributes must not be empty.'
+    ),
+    WmlsCode.MISSING_MEASURE_FOR_UOM: (
+        'For WMLS_UpdateInStore, a uom attribute must not be specified unless its '
+        'corresponding value is specified.'
+    ),
+    WmlsCode.DUPLICATE_COLUMN_IDENTIFIERS: (
+        'When adding or updating curves, column-identifiers must be unique.'
+    ),
+    WmlsCode.MISSING_ELEMENT_UID_FOR_UPDATE: (
+        'For WMLS_UpdateInStore, if an element with a unique identifier in the schema is '
+        'specified then the identifier value must also be specified.'
+    ),
+    WmlsCode.MNEMONICS_NOT_UNIQUE: (
+        'When updating data in a systematically growing data-object, each mnemonic must '
+        'occur only once in the mnemonicList.'
+    ),
+    WmlsCode.MISSING_UNIT_LIST: (
+        'When updating data in a systematically growing data-object, the unitList must '
+        'always be specified.'
+    ),
+    WmlsCode.UNIT_LIST_NOT_MATCH: (
+        'When updating data in a systematically growing data-object, the unitList must be'
+        ' populated with units that match the header.'
+    ),
+    WmlsCode.INDEX_UOM_NOT_SAME: (
+        'For a particular WMLS_AddToStore call, a client must specify all growing data-'
+        'object index data in the same unit of measure.'
+    ),
+    WmlsCode.WELL_DATUM_NOT_SAME: (
+        'All datum elements or attributes for indexes in a growing data-object must '
+        'implicitly or explicitly point to the same wellDatum when adding or updating '
+        'data.'
+    ),
+    WmlsCode.INDEX_NOT_FIRST: (
+        'If a column-identifier representing the index column is specified then it must '
+        'be specified first in the data-column-list.'
+    ),
+    WmlsCode.MIXED_STRUCTURAL_INDICES: (
+        'For growing data-objects, a combination of depth and date-time structural-range '
+        'indices must not be specified.'
+    ),
+    WmlsCode.BAD_COLUMN_IDENTIFIER: (
+        'For systematically growing data-objects, the column-identifier (mnemonic) values'
+        ' must not contain one of the following special characters: single-quote, double-'
+        'quote, less than, greater than, forward slash, backward slash, ampersand, comma.'
+    ),
+    WmlsCode.COLUMN_IDENTIFIERS_NOT_SAME: (
+        'For getting systematically growing data-objects, if column-identifiers '
+        '(mnemonics) are specified in both the header and data sections then the column-'
+        'identifiers must be the same in the two sections.'
+    ),
+    WmlsCode.MISSING_MNEMONIC: (
+        'For getting systematically growing data-objects, if a column-definition '
+        '(logCurveInfo) section is specified then a mnemonic element must be specified.'
+    ),
+    WmlsCode.MISSING_MNEMONIC_LIST: (
+        'For getting systematically growing data-objects, if a data-node (logData) '
+        'section is specified then a mnemonicList element must be specified.'
+    ),
+    WmlsCode.NODES_WITH_SAME_INDEX: (
+        'For updating systematically growing data, the update data must not contain '
+        'multiple nodes with the same index.'
+    ),
+    WmlsCode.CHILD_UID_NOT_UNIQUE: (
+        'Each lower level child uid value must be unique within the context of its '
+        'nearest recurring parent node.'
+    ),
+    WmlsCode.API_VERSION_NOT_MATCH: (
+        'The capClient apiVers value must match the API schema version.'
+    ),
+    WmlsCode.CAPABILITIES_NONCONFORMING: (
+        'The CapabilitiesIn XML MUST conform to the API capClient schema.'
+    ),
+    WmlsCode.MISSING_DATA_SCHEMA_VERSION: (
+        'A QueryIn template must include a version attribute in the plural data-object '
+        'that defines the Data Schema Version of the data-object.'
+    ),
+    WmlsCode.QUERY_TEMPLATE_NONCONFORMING: (
+        'The query template is does not conform to the data schema for this data-object.'
+    ),
+    WmlsCode.MISSING_CLIENT_USER_AGENT: (
+        'The client product name and/or product version number are missing in the HTTP '
+        'user-agent field. WITSML requires this information for each function call.'
+    ),
+    WmlsCode.SCHEMA_VERSION_NOT_MATCH: (
+        'For the capClient object, the values of schemaVersion must match the version '
+        'attribute used in the plural data-objects.'
+    ),
+    WmlsCode.NODE_INDEX_NOT_SPECIFIED: (
+        'For growing data-objects in a query, if a node-index value is to be returned, '
+        'then the client must explicitly specify it in the query (which is true for any '
+        'element or attribute in a query).'
+    ),
+    WmlsCode.MISSING_GROWING_SUBSET: (
+        'No subset of a growing data-object is specified. A query must specify a subset '
+        'of one growing data-object per query, but multiple individual queries may be '
+        'included inside the query plural data-object.'
+    ),
+    WmlsCode.INVALID_OPTION_FOR_CHANGELOG: (
+        'For WMLS_GetFromStore: OptionsIn keyword returnsElements=latest-change-only can '
+        'only be used for a changeLog object.'
+    ),
+    WmlsCode.MISSING_COLUMN_DESCRIPTION_OR_DATA: (
+        'For getting systematically growing data-objects, both column-description and '
+        'data sections must be specified.'
+    ),
+    WmlsCode.INCORRECT_CASE_PARENT_UID: 'Incorrect case on parent uid.',
+    WmlsCode.CANNOT_DECOMPRESS_QUERY: 'Unable to decompress query.',
+    WmlsCode.ADDING_UPDATING_CURVE: (
+        'A new column cannot be added at the same time an existing column is being '
+        'updated. (The index column does not count as being updated.).'
+    ),
+    WmlsCode.DUPLICATE_MNEMONICS: 'Duplicate mnemonics in a query are not allowed.',
+    WmlsCode.UPDATE_TEMPLATE_NONCONFORMING: (
+        'The XMLin document does not comply with the update schema.'
+    ),
+    WmlsCode.MISSING_REQUIRED_DATA: 'A mandatory write schema item is missing.',
+    WmlsCode.POLLING_TOO_FAST: 'The client is polling too fast.',
+    WmlsCode.OBJECT_TYPES_DONT_MATCH: (
+        'In WMLS_AddToStore, the WMLtypeIn objectType must match the XMLin objectType. '
+        'Currently, they do not match.'
+    ),
+    WmlsCode.OBJECT_TYPE_NOT_SUPPORTED: (
+        'In WMLS_AddToStore, the objectType being added in WMLtypeIn must be an '
+        'objectType supported by the server. The server does not support the object type '
+        'trying to be added. 12. APPENDIX B: Server Object Selection Capability Templates'
+        ' The values returned are RECOMMENDED to conform to the following based on the '
+        'underlying type of.'
+    ),
+    WmlsCode.ERROR_REPLACING: 'Error replacing data in data store.',
+    WmlsCode.ERROR_DELETING_SIMPLE_CONTENT: 'Error deleting simple content.',
+    WmlsCode.DELETING_INDEX_CURVE: (
+        'The index curve of a log cannot be deleted; delete the whole log instead.'
+    ),
+    WmlsCode.INVALID_COLUMN_INDEX: 'Invalid column index.',
+    WmlsCode.INVALID_OPTION_FOR_MUDLOG: (
+        'The OptionsIn keyword is only valid for a mudLog data-object.'
+    ),
 }
 
 

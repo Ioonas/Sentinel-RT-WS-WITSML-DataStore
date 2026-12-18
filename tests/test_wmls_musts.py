@@ -163,7 +163,7 @@ async def read_log(
         {
             "WMLtypeIn": "log",
             "QueryIn": (
-                f'<logs xmlns="{WITSML_NS}">'
+                f'<logs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 f'<log uid="{uid}" uidWell="w-a" uidWellbore="wb-a"/></logs>'
             ),
             "OptionsIn": options,
@@ -242,7 +242,7 @@ async def test_d15_12_13_change_log_keeps_update_and_delete_entries(
 
     def change_log_query(change_type: str) -> str:
         return (
-            f'<changeLogs xmlns="{WITSML_NS}"><changeLog uidObject="log-cl">'
+            f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1"><changeLog uidObject="log-cl">'
             f"<changeHistory><changeType>{change_type}</changeType></changeHistory>"
             "</changeLog></changeLogs>"
         )
@@ -274,7 +274,7 @@ async def test_d15_12_13_change_log_keeps_update_and_delete_entries(
         {
             "WMLtypeIn": "log",
             "QueryIn": (
-                f'<logs xmlns="{WITSML_NS}"><log uid="log-cl" uidWell="w-a" '
+                f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="log-cl" uidWell="w-a" '
                 'uidWellbore="wb-a"/></logs>'
             ),
             "OptionsIn": "",
@@ -395,7 +395,7 @@ async def test_d15_76c_request_latest_values_for_decreasing_log(
         {
             "WMLtypeIn": "log",
             "QueryIn": (
-                f'<logs xmlns="{WITSML_NS}"><log uid="log-dec" uidWell="w-d" '
+                f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="log-dec" uidWell="w-d" '
                 'uidWellbore="wb-d"/></logs>'
             ),
             "OptionsIn": "returnElements=all&requestLatestValues=2",
@@ -415,7 +415,7 @@ async def test_d15_76c_request_latest_values_for_decreasing_log(
         {
             "WMLtypeIn": "log",
             "QueryIn": (
-                f'<logs xmlns="{WITSML_NS}"><log uid="log-dec" uidWell="w-d" '
+                f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="log-dec" uidWell="w-d" '
                 'uidWellbore="wb-d"/></logs>'
             ),
             "OptionsIn": "requestLatestValues=501",
@@ -529,7 +529,8 @@ async def test_d15_82_log_append_and_intersection_clearing_behavior(
         {
             "WMLtypeIn": "changeLog",
             "QueryIn": (
-                f'<changeLogs xmlns="{WITSML_NS}"><changeLog uidObject="log-clear">'
+                f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
+                '<changeLog uidObject="log-clear">'
                 "<changeHistory><changeType>update</changeType></changeHistory>"
                 "</changeLog></changeLogs>"
             ),
@@ -678,21 +679,21 @@ async def test_acceptance_29_soap_and_rest_share_use_cases(
     assert deleted.status_code == 200, deleted.text
 
     query = {
-        "well": f'<wells xmlns="{WITSML_NS}"><well uid="{uid}"/></wells>',
+        "well": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="{uid}"/></wells>',
         "wellbore": (
-            f'<wellbores xmlns="{WITSML_NS}"><wellbore uid="{uid}" '
+            f'<wellbores xmlns="{WITSML_NS}" version="1.4.1.1"><wellbore uid="{uid}" '
             'uidWell="w-1"/></wellbores>'
         ),
         "log": (
-            f'<logs xmlns="{WITSML_NS}"><log uid="{uid}" uidWell="w-1" '
+            f'<logs xmlns="{WITSML_NS}" version="1.4.1.1"><log uid="{uid}" uidWell="w-1" '
             'uidWellbore="wb-1"/></logs>'
         ),
         "trajectory": (
-            f'<trajectorys xmlns="{WITSML_NS}"><trajectory uid="{uid}" '
+            f'<trajectorys xmlns="{WITSML_NS}" version="1.4.1.1"><trajectory uid="{uid}" '
             'uidWell="w-1" uidWellbore="wb-1"/></trajectorys>'
         ),
         "mudLog": (
-            f'<mudLogs xmlns="{WITSML_NS}"><mudLog uid="{uid}" '
+            f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1"><mudLog uid="{uid}" '
             'uidWell="w-1" uidWellbore="wb-1"/></mudLogs>'
         ),
     }[object_type]
@@ -736,7 +737,7 @@ async def read_mudlog(
         {
             "WMLtypeIn": "mudLog",
             "QueryIn": (
-                f'<mudLogs xmlns="{WITSML_NS}">'
+                f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 f'<mudLog uid="{uid}" uidWell="w-a" uidWellbore="wb-a"/></mudLogs>'
             ),
             "OptionsIn": options,
@@ -820,7 +821,7 @@ async def test_mudlog_partial_update_and_delete_record_change_log(
         {
             "WMLtypeIn": "mudLog",
             "QueryIn": (
-                f'<mudLogs xmlns="{WITSML_NS}">'
+                f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 '<mudLog uid="mud-a" uidWell="w-a" uidWellbore="wb-a">'
                 '<geologyInterval uid="g1"/></mudLog></mudLogs>'
             ),
@@ -846,7 +847,7 @@ async def test_mudlog_partial_update_and_delete_record_change_log(
         {
             "WMLtypeIn": "changeLog",
             "QueryIn": (
-                f'<changeLogs xmlns="{WITSML_NS}">'
+                f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 '<changeLog uidObject="mud-a"/></changeLogs>'
             ),
             "OptionsIn": "",
@@ -867,7 +868,7 @@ async def test_mudlog_partial_update_and_delete_record_change_log(
         {
             "WMLtypeIn": "mudLog",
             "QueryIn": (
-                f'<mudLogs xmlns="{WITSML_NS}">'
+                f'<mudLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 '<mudLog uid="mud-a" uidWell="w-a" uidWellbore="wb-a"/>'
                 "</mudLogs>"
             ),
@@ -906,7 +907,7 @@ async def read_well(client: AsyncClient, secret: str, uid: str = "w-a"):
         secret,
         {
             "WMLtypeIn": "well",
-            "QueryIn": f'<wells xmlns="{WITSML_NS}"><well uid="{uid}"/></wells>',
+            "QueryIn": f'<wells xmlns="{WITSML_NS}" version="1.4.1.1"><well uid="{uid}"/></wells>',
             "OptionsIn": "returnElements=all",
         },
     )
@@ -944,7 +945,7 @@ async def read_well_changes(client: AsyncClient, secret: str, uid: str = "w-a"):
         {
             "WMLtypeIn": "changeLog",
             "QueryIn": (
-                f'<changeLogs xmlns="{WITSML_NS}">'
+                f'<changeLogs xmlns="{WITSML_NS}" version="1.4.1.1">'
                 f'<changeLog uidObject="{uid}"/></changeLogs>'
             ),
             "OptionsIn": "",

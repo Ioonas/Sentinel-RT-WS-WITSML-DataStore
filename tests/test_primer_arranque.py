@@ -25,7 +25,10 @@ SETUP_BODY = {
     "admin_name": "Administrador",
     "admin_password": ADMIN_PASSWORD,
 }
-WELL_QUERY = '<wells xmlns="http://www.witsml.org/schemas/1series"><well uid="w-1"/></wells>'
+WELL_QUERY = (
+    '<wells xmlns="http://www.witsml.org/schemas/1series" version="1.4.1.1">'
+    '<well uid="w-1"/></wells>'
+)
 
 
 def _failing_smtp() -> None:
