@@ -2316,6 +2316,7 @@ class WitsmlStoreService:
         El XSD exige que cada unidad de ``unitList`` coincida con la de su curva
         (cs_logData). Solo se comparan las curvas que declaran unidad; la unidad
         de la curva no se valida contra el diccionario (Store API §8.2).
+        Una curva con unidad 'unitless' acepta unidad vacía en unitList.
         """
         if len(units) != len(mnemonics):
             raise WitsmlError(
@@ -2324,6 +2325,9 @@ class WitsmlStoreService:
             )
         for mnemonic, unit in zip(mnemonics, units, strict=True):
             expected = declared.get(mnemonic)
+            # Una curva 'unitless' puede llegar con la unidad vacía en unitList.
+            if expected == "unitless" and not unit.strip():
+                continue
             if expected is not None and unit != expected:
                 raise WitsmlError(
                     WmlsCode.UNIT_LIST_NOT_MATCH,
