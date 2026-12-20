@@ -107,7 +107,9 @@ hace estos pasos en orden: verifica que el Store esté vacío, carga el dataset,
 comprueba que el primer pozo tenga `numGovt` y `numAPI`, arranca el publicador,
 ejecuta la suite y detiene el publicador al final. Si el publicador se cae
 durante la suite, el resultado se marca como no válido para el expediente.
-El script no purga el Store: esa operación sigue siendo manual.
+El script no purga el Store: la purga es manual y se hace antes de cada corrida,
+porque la cuenta `certification_test` se reutiliza y `load_data_set` solo
+reemplaza los pozos del dataset. El script se detiene si el Store no está vacío.
 
 ```powershell
 $env:SENTINEL_WCAT_SECRET = "<secreto>"

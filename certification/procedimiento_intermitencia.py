@@ -70,7 +70,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--tool-home", required=True, type=Path)
     parser.add_argument("--server-url", required=True)
-    parser.add_argument("--username", default="wcat.certification")
+    parser.add_argument("--username", default="certification_test")
     parser.add_argument("--secret-env", default="SENTINEL_WCAT_SECRET")
     parser.add_argument(
         "--py27", default="python", help="Python 2.7 de la herramienta para run_wpctt.py"
