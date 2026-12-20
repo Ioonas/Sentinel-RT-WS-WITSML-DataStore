@@ -102,6 +102,21 @@ Antes de la suite hay que purgar el Store, cargar el dataset con
 `objectGrowing` sobre `Energistics-w1-wb1-log-0001` y
 `Energistics-w1-wb1-trajectory-0001` fallan por falta de filas nuevas.
 
+Para no depender de la memoria del operador, `procedimiento_intermitencia.py`
+hace estos pasos en orden: verifica que el Store esté vacío, carga el dataset,
+comprueba que el primer pozo tenga `numGovt` y `numAPI`, arranca el publicador,
+ejecuta la suite y detiene el publicador al final. Si el publicador se cae
+durante la suite, el resultado se marca como no válido para el expediente.
+El script no purga el Store: esa operación sigue siendo manual.
+
+```powershell
+$env:SENTINEL_WCAT_SECRET = "<secreto>"
+python certification/procedimiento_intermitencia.py `
+  --tool-home "D:\Descargas-J\Docs\wPCTT1.1-t1.0-s1.0" `
+  --server-url "http://localhost:8000/witsml" `
+  --py27 "$env:TEMP\py27msi\python.exe"
+```
+
 ### 4.2 Modo GUI
 
 ```powershell
