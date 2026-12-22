@@ -197,7 +197,7 @@ script, WSDL ni XSD oficial.
 | `log_20261101203643`<br>(2026-11-01 20:36, hora local de la herramienta) | `wPCTT1.1-t1.0-s1.0` / `testsuite` | 79 min 42 s | 70 pass, 6 skipped | 0 | `!*** SUCCESS` (histórica) |
 
 La ejecución del **2026-11-03 15:31** es la que certifica la configuración
-publicada: `maxDataPoints` 3 000 000, `growingTimeoutPeriod` 3 600 s,
+publicada en esa fecha: `maxDataPoints` 3 000 000, `growingTimeoutPeriod` 3 600 s,
 `changeDetectionPeriod` 60 s (D-17), respuestas gzip según `Accept-Encoding`
 sin `compressionMethod` en `GetCap` (D-01), `cascadedDelete=true` publicado y
 soportado, y `mudLog` como objeto de primera clase. La suite ejecuta y aprueba
@@ -251,7 +251,9 @@ El expediente contiene dos valores para esta capacidad:
 
 - **D-17** (decisión aprobada) fija `changeDetectionPeriod` en **60 s**.
 - La tabla de «Valores de GetCap» (línea 278) anota junto a ese mismo valor
-  «Debe ser = 600 s; se valida con la prueba de polling (485)».
+  «Debe ser = 600 s; se valida con la prueba de polling (485)». Esa anotación
+  no coincide con la suite (los scripts esperan `changeDetectionPeriod + 1` s y
+  no fijan un umbral). La configuración vigente, confirmada el 21/12/2026, es 60 s.
 
 Gobierna **D-17**, porque es la decisión cerrada y la que se aplicó a
 `server_config` y a los valores por defecto del producto. La suite oficial no
@@ -262,6 +264,12 @@ respete. Declarar 60 s ahorra ~117 minutos de espera (13 pausas) sin alterar la
 semántica. Si en la evaluación formal se exige el valor de 600 s, basta
 actualizar `server_config.change_detection_seconds` (o el valor por defecto de
 `ServerConfig`) y repetir la suite: no hay cambios de código asociados.
+
+### 6.1.1 Códigos -472 y -485 (pendiente)
+
+`-472` (User-Agent) y `-485` (frecuencia de consulta) no se emiten. La decisión
+sobre mantenerlo o emitirlos sigue **pendiente**. Ningún script de la suite oficial
+referencia estos códigos, así que la corrida de los 75 scripts no depende de ella.
 
 ### 6.2 Pruebas propias D-15 y criterios 12, 13, 18, 19, 29 y 36
 
