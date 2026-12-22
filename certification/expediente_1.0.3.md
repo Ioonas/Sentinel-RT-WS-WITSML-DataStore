@@ -41,10 +41,10 @@ incluido en el zip no se usó ni se copió al expediente.
 
 | Elemento | Valor |
 | --- | --- |
-| Sistema operativo del servidor | [PENDIENTE] |
-| Versión de Python | [PENDIENTE: verificar en el servidor] |
+| Sistema operativo del servidor | Windows Server 2022 Datacenter, versión 21H2, build 20348.825 (captura de Configuración del equipo `vm32B38F7`, 21/12/2026) |
+| Versión de Python | 3.14.10 del sistema (`py --version`), requerida por el proyecto (`requires-python >=3.14`) |
 | Motor de base de datos | PostgreSQL 16 |
-| Equipo de la herramienta | [PENDIENTE: sistema operativo y versión del equipo que ejecuta la herramienta] |
+| Equipo de la herramienta | Equipo local `DESKTOP-27K4JJO` (captura de Configuración > Acerca de): Intel Core i5-4340M a 2.90 GHz, 16.0 GB de RAM (15.9 GB utilizables), gráficos NVIDIA Quadro K1100M 2 GB e Intel HD Graphics 4600, SSD de 224 GB; Windows 10 IoT Enterprise LTSC, versión 21H2, build 19044.7943. La herramienta usa el intérprete Python 2.7.18 incluido en el paquete (`python27.dll`). |
 | Puerto del servicio WITSML | 50101 (SOAP 1.1 en `/witsml`, HTTPS obligatorio) |
 
 ## 4. Capacidades del servidor (objeto `capServer` de la corrida)
