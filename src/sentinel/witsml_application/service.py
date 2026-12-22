@@ -1712,7 +1712,7 @@ class WitsmlStoreService:
             raise WitsmlError(
                 WmlsCode.INSUFFICIENT_RIGHTS,
                 f"{prefix} La cuenta '{principal.name}' no tiene permiso de "
-                "borrado en cascada; se fija al crear la cuenta.",
+                "borrado en cascada; se otorga en Cuentas de servicio.",
             )
 
     async def delete_from_store(

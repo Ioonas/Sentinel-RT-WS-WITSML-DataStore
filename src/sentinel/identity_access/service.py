@@ -160,6 +160,13 @@ class IdentityService:
             self._verified.remember(secret, hashed, now)
         return True
 
+    @staticmethod
+    def _validate_cascade(role: ServiceRole, can_cascade_delete: bool) -> None:
+        if role == ServiceRole.READER and can_cascade_delete:
+            raise ValidationError(
+                "Una cuenta reader no puede borrar, así que no admite borrado en cascada."
+            )
+
     async def create_service_account(
         self,
         *,
@@ -180,10 +187,7 @@ class IdentityService:
         if await self._repo.get_service_account_by_name(name) is not None:
             raise ConflictError("Ya existe una cuenta de servicio con ese nombre.")
         self._validate_grants(role, grants)
-        if role == ServiceRole.READER and can_cascade_delete:
-            raise ValidationError(
-                "Una cuenta reader no puede borrar, así que no admite borrado en cascada."
-            )
+        self._validate_cascade(role, can_cascade_delete)
         if replaces is not None and replaces.replaced_by_id is not None:
             raise ConflictError("La cuenta indicada ya fue reemplazada.")
         if replaces is not None and replaces.is_archived:
@@ -226,6 +230,7 @@ class IdentityService:
         set_scope: bool = False,
         well_scope: set[str] | None = None,
         role: ServiceRole | None = None,
+        can_cascade_delete: bool | None = None,
     ) -> ServiceAccountRecord:
         account = await self._repo.get_service_account(account_id)
         if account is None:
@@ -235,6 +240,12 @@ class IdentityService:
         effective_role = role or account.role
         effective_grants = tuple(grants) if grants is not None else account.grants
         self._validate_grants(effective_role, list(effective_grants))
+        if can_cascade_delete is not None:
+            self._validate_cascade(effective_role, can_cascade_delete)
+            account.can_cascade_delete = can_cascade_delete
+        elif effective_role == ServiceRole.READER:
+            # Si se conservara, volver a dar escritura devolvería la cascada sin pedirla.
+            account.can_cascade_delete = False
         account.role = effective_role
         account.grants = effective_grants
         if set_scope:

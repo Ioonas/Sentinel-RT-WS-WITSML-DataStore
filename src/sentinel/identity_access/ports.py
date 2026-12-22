@@ -33,7 +33,7 @@ class ServiceAccountRecord:
     rotated_at: datetime | None = None
     failed_attempts: int = 0
     locked_until: datetime | None = None
-    # El indicador de cascada se fija al crear la cuenta y no es editable.
+    # Se otorga al crear la cuenta o al editarla; una cuenta reader nunca lo tiene.
     can_cascade_delete: bool = False
     replaced_by_id: str | None = None
     replacement_expires_at: datetime | None = None

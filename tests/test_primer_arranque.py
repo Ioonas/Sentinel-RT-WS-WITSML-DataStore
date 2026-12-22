@@ -104,18 +104,6 @@ async def test_superadmin_changes_service_info_after_setup(client: AsyncClient) 
     assert response.json()["contact_name"] == "Servidor de pruebas"
 
 
-async def test_cascade_flag_is_immutable_after_creation(client: AsyncClient) -> None:
-    csrf = client.cookies.get("sentinel_csrf") or ""
-    await create_writer(client, csrf)
-    accounts = (await client.get("/admin-api/v1/service-accounts")).json()
-    response = await client.patch(
-        f"/admin-api/v1/service-accounts/{accounts[0]['id']}",
-        headers={"x-csrf-token": csrf},
-        json={"can_cascade_delete": False},
-    )
-    assert response.status_code == 422
-
-
 async def _call_as(client: AsyncClient, name: str, secret: str, operation: str, params: dict):
     token = base64.b64encode(f"{name}:{secret}".encode()).decode()
     return await client.post(

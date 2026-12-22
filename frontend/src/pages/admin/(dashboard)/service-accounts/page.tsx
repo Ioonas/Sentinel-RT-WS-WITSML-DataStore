@@ -136,6 +136,7 @@ export default function ServiceAccountsPage() {
   const [editMatrix, setEditMatrix] = useState<PermissionMatrix | null>(null);
   const [editPreset, setEditPreset] = useState<Preset>("custom");
   const [editAllWells, setEditAllWells] = useState(false);
+  const [editCascade, setEditCascade] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editRoleNotice, setEditRoleNotice] = useState<string | null>(null);
@@ -144,6 +145,9 @@ export default function ServiceAccountsPage() {
 
   const trimmedName = name.trim();
   const nameProblem = accountNameProblem(trimmedName, data ?? []);
+  const editCanDelete = editMatrix
+    ? canDelete(editMatrix)
+    : editRole !== "reader" && editGrants.some((grant) => grant.action === "delete");
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -295,6 +299,7 @@ export default function ServiceAccountsPage() {
     setEditMatrix(asMatrix);
     setEditPreset(asMatrix ? presetOf(asMatrix) : "custom");
     setEditAllWells(account.well_scope === null);
+    setEditCascade(account.can_cascade_delete);
     setEditError(null);
     setEditRoleNotice(null);
   }
@@ -318,11 +323,15 @@ export default function ServiceAccountsPage() {
         setEditBusy(false);
         return;
       }
-      const body: { role: string; grants: Grant[]; well_scope?: null | [] } = editMatrix
+      const body: { role: string; grants: Grant[]; well_scope?: null | []; can_cascade_delete?: boolean } = editMatrix
         ? { role: roleForMatrix(editMatrix), grants: grantsFromMatrix(editMatrix) }
         : { role: editRole, grants: editGrants };
       if (scopeChanged) {
         body.well_scope = editAllWells ? null : [];
+      }
+      const cascadeAllowed = editCanDelete && editCascade;
+      if (cascadeAllowed !== editing.can_cascade_delete) {
+        body.can_cascade_delete = cascadeAllowed;
       }
       await api<ServiceAccountView>(`/service-accounts/${editing.id}`, {
         method: "PATCH",
@@ -685,6 +694,12 @@ export default function ServiceAccountsPage() {
               </>
             )}
             <WellScopeChoice name="edit-scope" allWells={editAllWells} onChange={setEditAllWells} />
+            <CascadeChoice
+              id="edit-cascade"
+              allowed={editCanDelete}
+              checked={editCascade}
+              onChange={setEditCascade}
+            />
             <div className={dialogStyles.actions}>
               <Button type="button" variant="ghost" onClick={closeEdit} disabled={editBusy}>
                 Cancelar
@@ -990,20 +1005,7 @@ export default function ServiceAccountsPage() {
             <details className={styles.advanced}>
               <summary>Opciones avanzadas</summary>
               <div className={styles.form}>
-                <label className={styles.groupLabel}>
-                  <input
-                    type="checkbox"
-                    checked={cascade && canDelete(matrix)}
-                    disabled={!canDelete(matrix)}
-                    onChange={(event) => setCascade(event.target.checked)}
-                  />{" "}
-                  Permitir borrado en cascada
-                </label>
-                <p className={styles.faint}>
-                  {!canDelete(matrix)
-                    ? "Solo para cuentas que pueden borrar."
-                    : "Solo aplica a esta cuenta y no se puede cambiar después. Sin esta opción, borrar un pozo con hijos devuelve error."}
-                </p>
+                <CascadeChoice id="create-cascade" allowed={canDelete(matrix)} checked={cascade} onChange={setCascade} />
                 <Field
                   label="Credencial (opcional)"
                   htmlFor="account-credential"
@@ -1093,6 +1095,40 @@ function accountNameProblem(name: string, accounts: ServiceAccountView[]): strin
       : `Ya existe «${same.name}»; un nombre que solo cambia mayúsculas se confunde fácilmente.`;
   }
   return null;
+}
+
+/** Permiso de borrado en cascada; solo tiene efecto si la cuenta puede borrar. */
+function CascadeChoice({
+  id,
+  allowed,
+  checked,
+  onChange,
+}: {
+  id: string;
+  allowed: boolean;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div>
+      <label className={styles.groupLabel} htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked && allowed}
+          disabled={!allowed}
+          aria-describedby={`${id}-hint`}
+          onChange={(event) => onChange(event.target.checked)}
+        />{" "}
+        Permitir borrado en cascada
+      </label>
+      <p id={`${id}-hint`} className={styles.faint}>
+        {allowed
+          ? "Con cascadedDelete=true, borrar un pozo borra también todo lo que contiene. Sin este permiso, esa petición devuelve error."
+          : "Solo para cuentas que pueden borrar."}
+      </p>
+    </div>
+  );
 }
 
 /** Alcance de pozos: los que crea la propia cuenta (recomendado) o todos. */

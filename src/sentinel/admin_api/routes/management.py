@@ -582,6 +582,7 @@ async def update_service_account(
         set_scope=scope_given,
         well_scope=set(payload.well_scope) if payload.well_scope is not None else None,
         role=payload.role,
+        can_cascade_delete=payload.can_cascade_delete,
     )
     await audit(
         services,
@@ -590,8 +591,15 @@ async def update_service_account(
         correlation=correlation_id(request),
         object_type="service_account",
         object_uid=account.id,
-        details={"enabled": account.enabled, "role": account.role.value},
+        details={
+            "enabled": account.enabled,
+            "role": account.role.value,
+            "can_cascade_delete": account.can_cascade_delete,
+        },
     )
+    # Sin esto se confirma después de responder, y la siguiente petición (la recarga del
+    # panel o un borrado por SOAP) podría usar todavía los permisos anteriores.
+    await services.session.commit()
     return _account_view(account)
 
 

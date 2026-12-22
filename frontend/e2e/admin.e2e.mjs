@@ -319,6 +319,60 @@ describe("criterio 5: teclado, foco visible y diálogos (ui-spec §9)", () => {
   });
 });
 
+describe("cuentas de servicio: borrado en cascada al editar", () => {
+  test("se otorga y se retira desde el diálogo de edición", async () => {
+    const { context, page } = await loggedInContext();
+    const csrf = (await context.cookies()).find((cookie) => cookie.name === "sentinel_csrf").value;
+    const name = `cascada.e2e.${Date.now()}`;
+    const created = await context.request.post(`${BASE}/admin-api/v1/service-accounts`, {
+      headers: { "x-csrf-token": csrf },
+      data: {
+        name,
+        role: "writer",
+        grants: ["read", "write", "delete"].map((action) => ({ object_type: "*", action })),
+        well_scope: [],
+      },
+    });
+    assert.equal(created.status(), 201, await created.text());
+    const { id } = (await created.json()).account;
+    const account = async () => (await context.request.get(`${BASE}/admin-api/v1/service-accounts/${id}`)).json();
+
+    const row = page.getByRole("row").filter({ hasText: name });
+    const dialog = page.getByRole("dialog");
+    const checkbox = dialog.getByRole("checkbox", { name: "Permitir borrado en cascada" });
+    const openEdit = async () => {
+      const trigger = row.locator("button[aria-haspopup='menu']");
+      // El menú se cierra al desplazar la página: el desplazamiento debe terminar antes del clic.
+      await trigger.scrollIntoViewIfNeeded();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await trigger.click();
+      await page.getByRole("menuitem", { name: "Editar permisos" }).click();
+      await dialog.waitFor();
+    };
+    const save = async () => {
+      await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+      await dialog.waitFor({ state: "detached" });
+    };
+
+    await page.goto("/admin/service-accounts");
+    await openEdit();
+    assert.equal(await checkbox.isChecked(), false);
+    await checkbox.check();
+    if (process.env.E2E_SHOT) await page.screenshot({ path: process.env.E2E_SHOT });
+    await save();
+    await row.getByText("Borra en cascada").waitFor();
+    assert.equal((await account()).can_cascade_delete, true);
+
+    await openEdit();
+    assert.equal(await checkbox.isChecked(), true, "el diálogo debe mostrar el permiso guardado");
+    await checkbox.uncheck();
+    await save();
+    await row.getByText("Borra en cascada").waitFor({ state: "detached" });
+    assert.equal((await account()).can_cascade_delete, false);
+    await context.close();
+  });
+});
+
 describe("criterio 5: teclado en todas las vistas privadas", () => {
   // Marca los controles visibles y habilitados en orden de DOM y devuelve su número.
   const TAG_CONTROLS = () => {

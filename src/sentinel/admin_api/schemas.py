@@ -219,7 +219,7 @@ class ServiceAccountCreate(StrictModel):
     role: ServiceRole
     grants: list[GrantIn] = Field(min_length=1)
     well_scope: list[str] | None = None
-    # Fijo para toda la vida de la cuenta: no es editable con PATCH.
+    # Se puede cambiar después con PATCH.
     can_cascade_delete: bool = False
     # Cuenta a la que sustituye; la anterior sigue activa durante el periodo indicado.
     replaces_account_id: str | None = None
@@ -239,6 +239,8 @@ class ServiceAccountUpdate(StrictModel):
     role: ServiceRole | None = None
     grants: list[GrantIn] | None = None
     well_scope: list[str] | None = None
+    # None = sin cambios. Al pasar a reader se retira aunque no se indique.
+    can_cascade_delete: bool | None = None
 
 
 class ServiceAccountView(BaseModel):

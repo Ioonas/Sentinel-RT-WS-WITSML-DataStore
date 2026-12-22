@@ -220,7 +220,7 @@ El diálogo no debe almacenar la contraseña ni reutilizarla para otras acciones
 - Lista con nombre, rol, estado, alcance por pozo y última utilización.
 - Alta con rol `reader`/`writer`, permisos por tipo de objeto y alcance:
   por defecto, solo los pozos y objetos que la cuenta crea; o todos los pozos.
-- Edición de permisos y estado.
+- Edición de permisos, borrado en cascada y estado.
 - Rotación y revocación de credencial.
 
 **Reglas**
@@ -235,6 +235,8 @@ El diálogo no debe almacenar la contraseña ni reutilizarla para otras acciones
 - Con alcance por pozo, la cuenta también solo ve, cambia y borra los objetos
   que ella creó. Los objetos creados por un administrador quedan fuera de su
   alcance. Una cascada falla si hay dependientes que no creó la cuenta.
+- El borrado en cascada se otorga o se retira al crear y al editar, solo en
+  cuentas que pueden borrar. Pasar la cuenta a solo lectura lo retira.
 - Una cuenta con "todos los pozos" no tiene restricción de propiedad.
 
 ### 7.4 Usuarios administrativos (`/admin/admin-users`)
