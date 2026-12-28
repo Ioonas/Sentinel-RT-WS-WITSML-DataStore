@@ -155,3 +155,120 @@
   border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
+
+/* Formas por tipo de vista. */
+.skeletonStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.skeletonTile {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.skeletonTwo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.skeletonTwo .skeletonBlock {
+  align-content: start;
+}
+
+.skeletonToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.skeletonInput {
+  display: block;
+  height: 44px;
+  min-width: 0;
+  flex: 1 1 180px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover);
+}
+
+.skeletonButton {
+  display: block;
+  flex: none;
+  width: 128px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover);
+}
+
+.skeletonHead,
+.skeletonRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-3) 0;
+}
+
+.skeletonHead {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.skeletonRow + .skeletonRow {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.skeletonField {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.skeletonFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-2);
+}
+
+.skeletonTabs {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+@media (max-width: 900px) {
+  .skeletonStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* En móvil la tabla se ve como tarjetas, igual que la vista real. */
+@media (max-width: 640px) {
+  .skeletonTwo {
+    grid-template-columns: 1fr;
+  }
+
+  .skeletonHead {
+    display: none;
+  }
+
+  .skeletonRow {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+
+  .skeletonRow + .skeletonRow {
+    border-top: var(--border-width) solid var(--color-border);
+  }
+}

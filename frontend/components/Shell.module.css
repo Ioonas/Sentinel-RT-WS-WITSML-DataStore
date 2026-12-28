@@ -57,7 +57,26 @@
   flex-direction: column;
   gap: var(--space-4);
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  /* Si aun así no cabe, la barra es fina y discreta en lugar de una franja de sistema. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong, var(--color-border)) transparent;
+}
+
+/* Pantallas bajas: menos aire entre elementos para que el menú quepa sin desplazarse. */
+@media (max-height: 760px) {
+  .sidebar {
+    gap: var(--space-4);
+  }
+
+  .nav {
+    gap: var(--space-3);
+  }
+
+  .navItem {
+    padding: 6px 10px;
+  }
 }
 
 .navGroup {
