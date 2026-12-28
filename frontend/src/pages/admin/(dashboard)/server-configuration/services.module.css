@@ -114,7 +114,7 @@
 
 .track {
   display: grid;
-  grid-template-columns: minmax(180px, 1.1fr) minmax(170px, 1fr) minmax(170px, 1fr) minmax(200px, 0.9fr) minmax(150px, 0.8fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-5);
   align-items: start;
   padding: var(--space-5);
@@ -307,23 +307,35 @@
   font-size: 0.875rem;
 }
 
-@media (max-width: 1180px) {
+.trackCounts {
+  grid-column: 1 / 2;
+}
+
+.trackActions {
+  grid-column: 2 / -1;
+  justify-items: start;
+  text-align: left;
+}
+
+.trackMissing {
+  grid-column: 2 / -1;
+}
+
+/* Cinco columnas solo cuando el contenido cabe sin cortarse (con la barra lateral). */
+@media (min-width: 1361px) {
   .track {
-    grid-template-columns: minmax(170px, 1fr) minmax(170px, 1fr) minmax(170px, 1fr);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr);
   }
 
-  .trackCounts {
-    grid-column: 1 / 2;
+  .trackCounts,
+  .trackActions,
+  .trackMissing {
+    grid-column: auto;
   }
 
   .trackActions {
-    grid-column: 2 / -1;
-    justify-items: start;
-    text-align: left;
-  }
-
-  .trackMissing {
-    grid-column: 2 / -1;
+    justify-items: end;
+    text-align: right;
   }
 }
 

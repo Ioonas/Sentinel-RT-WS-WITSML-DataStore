@@ -253,7 +253,9 @@ function ServiceTrack({
       ) : (
         <p className={styles.trackMissing}>
           {service.stale
-            ? `Sin latido desde ${formatDateTime(service.heartbeat_at)}. Revise que el proceso esté en ejecución.`
+            ? service.heartbeat_at
+              ? `Sin latido desde ${formatDateTime(service.heartbeat_at)}. Revise que el proceso esté en ejecución.`
+              : "Sin latido registrado. Revise que el proceso esté en ejecución y conectado a la base de datos."
             : resources === null
               ? "Este proceso aún no reporta su consumo. Reinícielo con la versión actual para verlo."
               : "El proceso no pudo medir su consumo. Instale psutil en el entorno del servidor."}
