@@ -43,6 +43,14 @@
   --space-5: 24px;
   --space-6: 32px;
   --space-7: 48px;
+  /* Medidas de controles pequeños: botones, campos, etiquetas. */
+  --space-control-y: 6px;
+  --space-control-x: 10px;
+  --space-button-md-y: 9px;
+  --space-field-y: 9px;
+  --space-field-x: 11px;
+  --space-badge-y: 3px;
+  --space-badge-x: 9px;
   --transition: 140ms ease;
 }
 

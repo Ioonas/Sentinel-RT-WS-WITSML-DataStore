@@ -504,7 +504,7 @@ export default function AdminUsersPage() {
             <Alert>{pendingInvitations.error.message}</Alert>
           ) : (
             <div className={styles.tableWrap}>
-              <table className={[styles.table, views.fixedTable].join(" ")}>
+              <table className={[styles.table, views.fixedTable, views.pairedCards].join(" ")}>
                 <colgroup>
                   <col style={{ width: "46%" }} />
                   <col style={{ width: "18%" }} />

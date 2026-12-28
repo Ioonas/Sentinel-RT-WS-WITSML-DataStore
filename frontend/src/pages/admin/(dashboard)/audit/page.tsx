@@ -471,7 +471,9 @@ export default function AuditPage() {
                             <td className={[styles.numeric, audit.dateCell].join(" ")} data-label="Fecha">{formatDateTime(event.occurred_at)}</td>
                             <td className={styles.wrap} data-label="Cuenta">
                               {/* Un correo se corta antes de la arroba y no a mitad del dominio. */}
-                              {event.actor_name.replace("@", "\u200b@")}
+                              <span className={audit.actorName} title={event.actor_name}>
+                                {event.actor_name.replace("@", "\u200b@")}
+                              </span>
                             </td>
                             <td className={audit.optional} data-label="Canal">{event.channel === "wmls" ? "WITSML" : event.channel === "admin" ? "Panel" : event.channel}</td>
                             <td className={audit.actionCell} data-label="Acción">
@@ -493,7 +495,13 @@ export default function AuditPage() {
                             <td className={audit.optional} data-label="Objeto">
                               {event.object_type ? (
                                 <span className={audit.objectCell}>
-                                  {uid ? <code>{uid}</code> : <span className={styles.faint}>sin uid</span>}
+                                  {uid ? (
+                                    <code className={audit.uid} title={uid}>
+                                      {uid}
+                                    </code>
+                                  ) : (
+                                    <span className={styles.faint}>sin uid</span>
+                                  )}
                                   <span className={audit.objectType}>
                                     {event.object_type}
                                     {uids.length > 1 ? ` · +${uids.length - 1} más` : ""}

@@ -4,7 +4,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: var(--space-5);
-  align-items: start;
+  align-items: stretch;
 }
 
 .blockTitle {
@@ -34,9 +34,12 @@
   gap: var(--space-3);
 }
 
+/* Cada tarjeta de estado ocupa la altura de su fila: el texto crece y la pastilla
+   queda siempre en la misma línea inferior, aunque el nombre ocupe dos líneas. */
 .statusList li {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  justify-content: flex-start;
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -63,6 +66,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .statusList span {
@@ -163,6 +167,14 @@
   margin: 0;
   font-size: 1rem;
   font-weight: 500;
+}
+
+/* En móvil el botón de la barra baja bajo el título; se compensa su relleno
+   para que su texto quede alineado con el título. */
+@media (max-width: 640px) {
+  .toolbar > button {
+    margin-inline-start: calc(-1 * var(--space-control-x));
+  }
 }
 
 .toolbarActions {
@@ -481,6 +493,19 @@ table.fixedTable td {
   .fixedTable .actionsCell {
     text-align: left;
     padding-top: var(--space-2);
+  }
+
+  /* Tabla cuyas tarjetas tienen dos datos cortos por fila (estado y vencimiento):
+     el nombre y las acciones ocupan la fila completa. */
+  .fixedTable.pairedCards tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
+  }
+
+  .fixedTable.pairedCards td:first-child,
+  .fixedTable.pairedCards .actionsCell {
+    grid-column: 1 / -1;
   }
 
   .fixedTable .cellTitle,

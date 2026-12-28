@@ -129,6 +129,29 @@
   color: var(--color-text);
 }
 
+/* El uid completo queda en el atributo title; en la tabla se acorta en una línea. */
+.uid {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actorName {
+  display: block;
+}
+
+@media (min-width: 761px) {
+  .actorName {
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .objectType {
   color: var(--color-text-faint);
   font-size: 0.78rem;

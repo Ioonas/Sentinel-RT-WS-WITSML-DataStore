@@ -18,12 +18,12 @@
 }
 
 .sm {
-  padding: 6px 10px;
+  padding: var(--space-control-y) var(--space-control-x);
   font-size: 0.82rem;
 }
 
 .md {
-  padding: 9px 16px;
+  padding: var(--space-button-md-y) var(--space-4);
   font-size: 0.92rem;
 }
 
@@ -123,7 +123,7 @@
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: 0.95rem;
-  padding: 9px 11px;
+  padding: var(--space-field-y) var(--space-field-x);
   transition: border-color var(--transition), box-shadow var(--transition);
 }
 
@@ -166,7 +166,7 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 9px;
+  padding: var(--space-badge-y) var(--space-badge-x);
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 500;

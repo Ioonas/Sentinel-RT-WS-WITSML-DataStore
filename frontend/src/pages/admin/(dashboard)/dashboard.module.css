@@ -30,6 +30,14 @@
   font-size: 1.02rem;
 }
 
+/* El botón pequeño de la cabecera trae su propio relleno: en móvil se compensa
+   para que su texto quede alineado con el título. */
+@media (max-width: 640px) {
+  .sectionTitle .actions > button {
+    margin-inline-start: calc(-1 * var(--space-control-x));
+  }
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
