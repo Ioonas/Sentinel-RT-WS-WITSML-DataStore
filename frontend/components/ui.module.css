@@ -143,6 +143,25 @@ textarea.input {
   color: var(--color-text-faint);
 }
 
+/* Contenedor del control con marca de validación. Sin marca, el campo no cambia. */
+.control {
+  position: relative;
+  display: block;
+}
+
+.control .input {
+  padding-right: 40px;
+}
+
+.validIcon {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-ok-text);
+  pointer-events: none;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -260,25 +279,34 @@ textarea.input {
 }
 
 .passwordWrap .input {
-  padding-right: 88px;
+  padding-right: 46px;
 }
 
 .passwordToggle {
   position: absolute;
   right: 6px;
-  min-height: 30px;
-  padding: 0 10px;
-  background: var(--color-surface-raised);
-  border: var(--border-width) solid var(--color-border);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
-  color: var(--color-text);
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
+  color: var(--color-text-muted);
   cursor: pointer;
 }
 
 .passwordToggle:hover {
+  color: var(--color-text);
   background: var(--color-surface-hover);
+}
+
+.passwordToggle[aria-pressed="true"] {
+  color: var(--color-accent);
 }
 
 .passwordToggle:focus-visible {
@@ -316,9 +344,8 @@ textarea.input {
   }
 
   .passwordToggle {
-    min-height: 40px;
-    min-width: 44px;
-    padding: 0 12px;
+    width: 44px;
+    height: 44px;
   }
 
   .badge {
@@ -335,6 +362,7 @@ textarea.input {
   }
 
   .passwordToggle {
-    min-height: 44px;
+    width: 44px;
+    height: 44px;
   }
 }

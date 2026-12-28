@@ -28,7 +28,7 @@ import {
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Skeleton } from "@/components/Progress";
-import { FormGuide } from "@/components/FormGuide";
+import { StageFlow } from "@/components/StageFlow";
 import { ModalDialog } from "@/components/Dialog";
 import { DeleteServiceAccountDialog } from "./DeleteServiceAccountDialog";
 import { useReauth } from "@/components/Reauth";
@@ -111,6 +111,9 @@ export default function ServiceAccountsPage() {
   const [graceDays, setGraceDays] = useState("7");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [createStage, setCreateStage] = useState(0);
+  // Todos los pozos o solo los que crea: el resumen marca "predeterminado" hasta que se elija.
+  const [scopeTouched, setScopeTouched] = useState(false);
   const [created, setCreated] = useState<CreatedAccount | null>(null);
   const [rotated, setRotated] = useState<{ name: string; secret: string | null } | null>(null);
   const [rotating, setRotating] = useState<ServiceAccountView | null>(null);
@@ -147,12 +150,49 @@ export default function ServiceAccountsPage() {
 
   const trimmedName = name.trim();
   const nameProblem = accountNameProblem(trimmedName, data ?? []);
+  // Etapas del alta: nombre, permisos, pozos y opciones con el envío en la última.
+  const createLastStage = 3;
+  const createStageIndex = Math.min(createStage, createLastStage);
+  const createNameOk = Boolean(trimmedName) && !nameProblem;
+  const createPermissionsOk = !isEmpty(matrix);
+  // Opciones: todas son opcionales, pero lo que se escribe debe cumplir las reglas del servidor.
+  const credentialMax = Math.max(0, 56 - name.length);
+  const credentialOk =
+    !credential ||
+    (credential.length >= 15 &&
+      credential.length <= credentialMax &&
+      /^[A-Za-z0-9._-]*$/.test(credential) &&
+      credential === credentialConfirm);
+  const graceNumber = Number(graceDays);
+  const graceOk = !replacesId || (graceDays.trim() !== "" && Number.isInteger(graceNumber) && graceNumber >= 0 && graceNumber <= 90);
+  const createOptionsOk = credentialOk && graceOk;
+  const replacedName = (data ?? []).find((account) => account.id === replacesId)?.name ?? "otra cuenta";
+  const optionChoices = [
+    canDelete(matrix) && cascade ? "Borrado en cascada" : null,
+    credential ? "Credencial propia" : null,
+    replacesId ? `Reemplaza a ${replacedName}, ${graceDays} días` : null,
+  ].filter((item): item is string => Boolean(item));
+  const optionsSummary = optionChoices.length ? optionChoices.join(" · ") : "Sin cambios";
   const editCanDelete = editMatrix
     ? canDelete(editMatrix)
     : editRole !== "reader" && editGrants.some((grant) => grant.action === "delete");
 
   async function create(event: FormEvent) {
     event.preventDefault();
+    // Enter en una etapa intermedia avanza a la siguiente; solo la última crea la cuenta.
+    if (createStageIndex < createLastStage) {
+      const ready = createStageIndex === 0 ? createNameOk : createStageIndex === 1 ? createPermissionsOk : true;
+      if (ready) setCreateStage(createStageIndex + 1);
+      return;
+    }
+    if (!createOptionsOk) {
+      setFormError(
+        "Revise las opciones: la credencial debe tener de 15 a " +
+          credentialMax +
+          " caracteres, sin acentos, y coincidir con su repetición; los días de gracia van de 0 a 90.",
+      );
+      return;
+    }
     if (nameProblem) {
       setFormError(nameProblem);
       return;
@@ -734,6 +774,8 @@ export default function ServiceAccountsPage() {
             variant="primary"
             onClick={() => {
               setFormError(null);
+              setCreateStage(0);
+              setScopeTouched(false);
               setCreating(true);
             }}
           >
@@ -962,25 +1004,21 @@ export default function ServiceAccountsPage() {
           <p className={dialogStyles.text}>
             Un programa usa esta cuenta para conectarse a la API WITSML. Al crearla verá su credencial una sola vez.
           </p>
-          <FormGuide
-            title="Antes de crear la cuenta"
-            steps={[
-              {
-                id: "name",
-                label: "Nombre de la cuenta",
-                done: Boolean(trimmedName) && !nameProblem,
-                hint: trimmedName && nameProblem ? nameProblem : "Es el usuario con el que el programa entra a WITSML.",
-              },
-              {
-                id: "permissions",
-                label: "Al menos un permiso",
-                done: !isEmpty(matrix),
-                hint: "Elija qué puede leer, escribir o borrar el programa.",
-              },
-            ]}
-          />
           {formError ? <Alert>{formError}</Alert> : null}
           <form className={styles.form} onSubmit={create}>
+            <StageFlow
+              title="Antes de crear la cuenta"
+              current={createStageIndex}
+              onGo={setCreateStage}
+              stages={[
+                {
+                  id: "name",
+                  label: "Nombre",
+                  done: createNameOk,
+                  summary: trimmedName,
+                  hint: "Es el usuario con el que el programa entra a WITSML.",
+                  body: (
+                    <>
             <Field
               label="Nombre"
               htmlFor="account-name"
@@ -989,6 +1027,7 @@ export default function ServiceAccountsPage() {
                   ? undefined
                   : "Es el usuario con el que el programa se conecta a la API WITSML. 3 a 64 caracteres: letras sin acento, números, punto, guion y guion bajo."
               }
+              valid={Boolean(trimmedName) && !nameProblem}
             >
               <Input
                 id="account-name"
@@ -1004,12 +1043,23 @@ export default function ServiceAccountsPage() {
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
-              {trimmedName && nameProblem ? (
-                <span id="account-name-problem" className={views.fieldError}>
-                  {nameProblem}
-                </span>
-              ) : null}
             </Field>
+            {trimmedName && nameProblem ? (
+              <span id="account-name-problem" className={views.fieldError}>
+                {nameProblem}
+              </span>
+            ) : null}
+                    </>
+                  ),
+                },
+                {
+                  id: "permissions",
+                  label: "Permisos",
+                  done: createPermissionsOk,
+                  summary: `${grantsFromMatrix(matrix).length} permiso(s)`,
+                  hint: "Elija qué puede leer, escribir o borrar el programa.",
+                  body: (
+                    <>
             <ServicePermissions
               idPrefix="create"
               matrix={matrix}
@@ -1020,10 +1070,38 @@ export default function ServiceAccountsPage() {
                 if (!canDelete(next)) setCascade(false);
               }}
             />
-            <WellScopeChoice name="create-scope" allWells={allWells} onChange={setAllWells} />
-            <details className={styles.advanced}>
-              <summary>Opciones avanzadas</summary>
-              <div className={styles.form}>
+                    </>
+                  ),
+                },
+                {
+                  id: "scope",
+                  label: "Pozos",
+                  done: true,
+                  summary: `${allWells ? "Todos los pozos" : "Solo los que crea"}${scopeTouched ? "" : " (predeterminado)"}`,
+                  hint: "Recomendado: empiece con los pozos que la cuenta crea.",
+                  body: (
+                    <>
+            <WellScopeChoice
+              name="create-scope"
+              allWells={allWells}
+              onChange={(value) => {
+                setAllWells(value);
+                setScopeTouched(true);
+              }}
+            />
+                    </>
+                  ),
+                },
+                {
+                  id: "options",
+                  label: "Opciones",
+                  done: createOptionsOk,
+                  optional: true,
+                  summary: optionsSummary,
+                  hint: "Todo es opcional: puede crear la cuenta sin tocar estas opciones.",
+                  body: (
+                    <>
+            <div className={styles.form}>
                 <CascadeChoice id="create-cascade" allowed={canDelete(matrix)} checked={cascade} onChange={setCascade} />
                 <Field
                   label="Credencial (opcional)"
@@ -1082,16 +1160,22 @@ export default function ServiceAccountsPage() {
                     />
                   </Field>
                 ) : null}
-              </div>
-            </details>
+            </div>
+                    </>
+                  ),
+                },
+              ]}
+              actions={
             <div className={dialogStyles.actions}>
               <Button type="button" variant="ghost" onClick={() => setCreating(false)} disabled={busy}>
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" disabled={busy}>
+              <Button type="submit" variant="primary" disabled={busy || !createOptionsOk}>
                 {busy ? "Creando…" : "Crear cuenta"}
               </Button>
             </div>
+              }
+            />
           </form>
         </ModalDialog>
       ) : null}

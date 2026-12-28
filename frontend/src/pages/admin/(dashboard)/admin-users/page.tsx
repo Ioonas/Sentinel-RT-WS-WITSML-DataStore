@@ -6,7 +6,7 @@ import { PermissionChecks, QueryEmptyRow } from "@/components/dashboard";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ModalDialog } from "@/components/Dialog";
 import { Skeleton } from "@/components/Progress";
-import { FormGuide } from "@/components/FormGuide";
+import { StageFlow } from "@/components/StageFlow";
 import dialogStyles from "@/components/Dialog.module.css";
 import { HUMAN_ROLES as ROLE_CATALOG, roleDescription } from "@/lib/labels";
 import {
@@ -62,6 +62,9 @@ export default function AdminUsersPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("auditor");
   const [invitePermissions, setInvitePermissions] = useState<string[]>([]);
+  const [inviteStage, setInviteStage] = useState(0);
+  // Auditor viene preseleccionado; el resumen lo marca como predeterminado hasta que se elija otro.
+  const [inviteRoleTouched, setInviteRoleTouched] = useState(false);
   const [accountKind, setAccountKind] = useState<"persona" | "servicio">("persona");
   const [invitation, setInvitation] = useState<InvitationView | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -107,6 +110,9 @@ export default function AdminUsersPage() {
       )
     : undefined;
   const missingDelegation = inviteRole === "administrador" && invitePermissions.length === 0;
+  const inviteLastStage = inviteRole === "administrador" ? 2 : 1;
+  const inviteStageIndex = Math.min(inviteStage, inviteLastStage);
+  const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser;
 
   function rolePermissions(role: string): string[] {
     return roles.data?.find((item) => item.name === role)?.permissions ?? [];
@@ -114,6 +120,12 @@ export default function AdminUsersPage() {
 
   async function invite(event: FormEvent) {
     event.preventDefault();
+    // Enter en una etapa intermedia avanza a la siguiente; solo la última envía.
+    if (inviteStageIndex < inviteLastStage) {
+      if (inviteStageIndex === 0 && !inviteEmailOk) return;
+      setInviteStage(inviteStageIndex + 1);
+      return;
+    }
     if (existingUser) {
       setInviteError("Esa persona ya tiene cuenta. Para cambiar su rol, edítela en la lista de usuarios.");
       return;
@@ -362,6 +374,8 @@ export default function AdminUsersPage() {
             variant="primary"
             onClick={() => {
               setInviteError(null);
+              setInviteStage(0);
+              setInviteRoleTouched(false);
               setInviting(true);
             }}
           >
@@ -573,32 +587,26 @@ export default function AdminUsersPage() {
             Le llegará un correo con un enlace para elegir su nombre y su contraseña. El enlace vence solo y sirve una
             vez. ¿Es un programa y no una persona? Créelo en <Link href="/admin/service-accounts">Cuentas de servicio</Link>.
           </p>
-          <FormGuide
-            title="Antes de enviar la invitación"
-            steps={[
-              {
-                id: "email",
-                label: "Correo de la persona",
-                done: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser,
-                hint: existingUser
-                  ? `${existingUser.display_name} ya tiene cuenta con este correo.`
-                  : "Ahí le llegará el enlace para elegir su contraseña.",
-              },
-              ...(inviteRole === "administrador"
-                ? [
-                    {
-                      id: "delegation",
-                      label: "Permisos que se le delegan",
-                      done: !missingDelegation,
-                      hint: "Un administrador necesita al menos uno.",
-                    },
-                  ]
-                : []),
-            ]}
-          />
           {inviteError ? <Alert>{inviteError}</Alert> : null}
           <form className={dialogStyles.form} onSubmit={invite}>
-            <Field label="Correo" htmlFor="invite-email">
+            <StageFlow
+              title="Antes de enviar la invitación"
+              current={inviteStageIndex}
+              onGo={setInviteStage}
+              stages={[
+                {
+                  id: "email",
+                  label: "Correo",
+                  done: inviteEmailOk,
+                  summary: inviteEmail.trim(),
+                  hint: "Ahí le llegará el enlace para elegir su contraseña.",
+                  body: (
+                    <>
+            <Field
+              label="Correo"
+              htmlFor="invite-email"
+              valid={/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser}
+            >
               <Input
                 id="invite-email"
                 type="email"
@@ -614,20 +622,31 @@ export default function AdminUsersPage() {
                   setInviteError(null);
                 }}
               />
-              {existingUser ? (
-                <span id="invite-email-note" className={views.fieldError}>
-                  {existingUser.display_name} ya tiene cuenta con este correo.
-                </span>
-              ) : pendingForEmail ? (
-                <span id="invite-email-note" className={views.fieldNote}>
-                  Ya tiene una invitación pendiente como {roleLabel(pendingForEmail.role)}, vence{" "}
-                  {formatDateTime(pendingForEmail.expires_at)}.{" "}
-                  {pendingForEmail.role === inviteRole && inviteRole !== "administrador"
-                    ? "Se le reenviará con un enlace nuevo."
-                    : "Se anulará y se enviará una nueva con el rol elegido."}
-                </span>
-              ) : null}
             </Field>
+            {existingUser ? (
+              <span id="invite-email-note" className={views.fieldError}>
+                {existingUser.display_name} ya tiene cuenta con este correo.
+              </span>
+            ) : pendingForEmail ? (
+              <span id="invite-email-note" className={views.fieldNote}>
+                Ya tiene una invitación pendiente como {roleLabel(pendingForEmail.role)}, vence{" "}
+                {formatDateTime(pendingForEmail.expires_at)}.{" "}
+                {pendingForEmail.role === inviteRole && inviteRole !== "administrador"
+                  ? "Se le reenviará con un enlace nuevo."
+                  : "Se anulará y se enviará una nueva con el rol elegido."}
+              </span>
+            ) : null}
+                    </>
+                  ),
+                },
+                {
+                  id: "role",
+                  label: "Rol",
+                  done: true,
+                  summary: `${roleLabel(inviteRole)}${inviteRoleTouched ? "" : " (predeterminado)"}`,
+                  hint: "Qué puede hacer la persona al entrar.",
+                  body: (
+                    <>
             <fieldset className={views.choiceList}>
               <legend>Rol</legend>
               {ROLE_CATALOG.map((item) => {
@@ -639,7 +658,10 @@ export default function AdminUsersPage() {
                       name="invite-role"
                       value={item.value}
                       checked={inviteRole === item.value}
-                      onChange={() => setInviteRole(item.value)}
+                      onChange={() => {
+                        setInviteRole(item.value);
+                        setInviteRoleTouched(true);
+                      }}
                     />
                     <span>
                       <strong>{item.label}</strong>
@@ -656,6 +678,19 @@ export default function AdminUsersPage() {
                 );
               })}
             </fieldset>
+                    </>
+                  ),
+                },
+                ...(inviteRole === "administrador"
+                  ? [
+                      {
+                        id: "delegation",
+                        label: "Permisos",
+                        done: !missingDelegation,
+                        summary: `${invitePermissions.length} permiso(s) delegado(s)`,
+                        hint: "Un administrador necesita al menos uno.",
+                        body: (
+                          <>
             {inviteRole === "administrador" ? (
               <div>
                 <span className={styles.groupLabel}>Permisos que se le delegan</span>
@@ -667,6 +702,13 @@ export default function AdminUsersPage() {
                 {missingDelegation ? <p className={styles.faint}>Elija al menos uno.</p> : null}
               </div>
             ) : null}
+                          </>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+              actions={
             <div className={dialogStyles.actions}>
               <Button type="button" variant="ghost" onClick={() => setInviting(false)} disabled={inviteBusy}>
                 Cancelar
@@ -679,6 +721,8 @@ export default function AdminUsersPage() {
                     : "Enviar invitación"}
               </Button>
             </div>
+              }
+            />
           </form>
         </ModalDialog>
       ) : null}

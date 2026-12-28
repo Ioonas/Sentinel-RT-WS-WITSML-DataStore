@@ -1,0 +1,71 @@
+/* Formulario por etapas: resumen de lo completado, una etapa abierta y la navegación. */
+
+.flow {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.doneRow {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.doneLabel {
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+.doneValue {
+  font-size: 0.9rem;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.current {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) 0 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.heading {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+.chosen {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--color-text);
+}
+
+.body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.nav > :last-child {
+  margin-left: auto;
+}

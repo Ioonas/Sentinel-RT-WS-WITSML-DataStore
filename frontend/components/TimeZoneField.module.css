@@ -1,0 +1,81 @@
+/* Combobox de zona horaria: el texto manda; la lista solo recomienda. */
+
+.wrap {
+  position: relative;
+}
+
+.listbox {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  list-style: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-raised);
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 7ch minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.option[aria-selected="true"],
+.option:hover {
+  background: var(--color-surface-hover);
+}
+
+.option[data-current="true"] {
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+.offset {
+  font-family: var(--font-mono);
+  color: var(--color-accent);
+}
+
+.places {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abbr {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--color-text-faint);
+}
+
+.empty {
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+/* Pantallas táctiles: cada opción y el texto del campo tienen al menos 44 px de alto. */
+@media (pointer: coarse) {
+  .option {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .empty {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}

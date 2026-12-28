@@ -62,23 +62,90 @@ export function PageHeader({
   );
 }
 
+/** Marca de dato listo: va dentro del campo, a la derecha, y se anuncia con texto. */
+function ValidIcon() {
+  return (
+    <svg
+      className={styles.validIcon}
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-label="Dato válido"
+      role="img"
+    >
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M7.8 12.4l2.7 2.6 5.7-5.9" />
+    </svg>
+  );
+}
+
+/**
+ * Campo con etiqueta. Con ``valid`` se muestra la marca de validación en línea:
+ * verde y con icono cuando el dato es correcto; sin marca mientras no lo sea.
+ */
 export function Field({
   label,
   hint,
   htmlFor,
+  valid,
   children,
 }: {
   label: string;
   hint?: string;
   htmlFor?: string;
+  valid?: boolean;
   children: ReactNode;
 }) {
   return (
     <label className={styles.field} htmlFor={htmlFor}>
       <span className={styles.label}>{label}</span>
-      {children}
+      {valid === undefined ? (
+        children
+      ) : (
+        <span className={styles.control}>
+          {children}
+          {valid ? <ValidIcon /> : null}
+        </span>
+      )}
       {hint ? <span className={styles.hint}>{hint}</span> : null}
     </label>
+  );
+}
+
+/**
+ * Como ``Field``, para un control con varias partes interactivas (un combobox con su lista):
+ * la etiqueta se liga con ``aria-labelledby`` y no envuelve la lista, así el nombre accesible
+ * no incluye las opciones.
+ */
+export function FieldGroup({
+  label,
+  labelId,
+  hint,
+  valid,
+  children,
+}: {
+  label: string;
+  labelId: string;
+  hint?: string;
+  valid?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={styles.field} role="group" aria-labelledby={labelId}>
+      <span className={styles.label} id={labelId}>
+        {label}
+      </span>
+      <span className={styles.control}>
+        {children}
+        {valid ? <ValidIcon /> : null}
+      </span>
+      {hint ? <span className={styles.hint}>{hint}</span> : null}
+    </div>
   );
 }
 
@@ -115,6 +182,28 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   );
 }
 
+/** Ojo para mostrar la contraseña; con la línea cruzada cuando ya se ve. */
+function PasswordEyeIcon({ hidden }: { hidden: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {hidden ? null : <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
 export function PasswordInput({
   minLength,
   value,
@@ -143,9 +232,10 @@ export function PasswordInput({
           className={styles.passwordToggle}
           aria-pressed={visible}
           aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
+          title={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
           onClick={() => setVisible((current) => !current)}
         >
-          {visible ? "Ocultar" : "Mostrar"}
+          <PasswordEyeIcon hidden={visible} />
         </button>
       </div>
       <span className={belowMin && length > 0 ? styles.counterWarn : styles.counter}>{counter}</span>

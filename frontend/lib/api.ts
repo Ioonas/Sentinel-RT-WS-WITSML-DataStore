@@ -314,6 +314,7 @@ export type ObjectOverviewView = {
   children: ObjectView[];
   children_truncated: boolean;
   facts: Record<string, string>;
+  editable: Record<string, string>;
   curves: CurveView[];
 };
 

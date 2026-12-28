@@ -1,4 +1,4 @@
-/* Guía de alta: barra de avance y pasos. Pensada para un ancho de teléfono primero. */
+/* Guía de alta por etapas. Pensada para un ancho de teléfono: las etapas se reparten en columnas iguales. */
 
 .guide {
   display: grid;
@@ -15,67 +15,102 @@
   color: var(--color-text);
 }
 
-.steps {
+.track {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: repeat(var(--stages), minmax(0, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.step {
+.stage {
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-  border-top: var(--border-width) solid var(--color-border);
+  justify-items: center;
+  gap: var(--space-2);
+  text-align: center;
+  min-width: 0;
 }
 
-.step:first-child {
-  border-top: none;
+/* Línea que une la etapa anterior con esta; se llena cuando esta ya tiene datos. */
+.stage:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: -50%;
+  right: 50%;
+  height: 2px;
+  background: var(--color-border-strong);
 }
 
-.index {
+.stage[data-state="done"]::before,
+.stage[data-state="current"]::before {
+  background: var(--color-ok);
+}
+
+.node {
+  position: relative;
+  z-index: 1;
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  border: var(--border-width) solid var(--color-border-strong);
+  border: 2px solid var(--color-border-strong);
+  background: var(--color-bg);
   font-family: var(--font-mono);
-  font-size: 0.76rem;
-  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  color: var(--color-text-faint);
 }
 
-.step[data-state="done"] .index {
+.stage[data-state="current"] .node {
+  border-color: var(--color-focus);
+  color: var(--color-focus);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+.stage[data-state="done"] .node {
   border-color: var(--color-ok);
-  background: var(--color-ok-soft);
-  color: var(--color-ok-text);
+  background: var(--color-ok);
+  color: var(--color-bg);
 }
 
-.stepText {
+.stageText {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 
-.stepLabel {
-  font-size: 0.9rem;
-  color: var(--color-text);
-}
-
-.stepHint {
-  font-size: 0.8rem;
+.stageNumber {
+  font-size: 0.72rem;
   color: var(--color-text-faint);
 }
 
-.state {
-  font-size: 0.78rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
+.stageLabel {
+  font-size: 0.84rem;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
-.step[data-state="done"] .state {
+.stage[data-state="pending"] .stageLabel {
+  color: var(--color-text-muted);
+}
+
+.stageState {
+  font-size: 0.74rem;
+  color: var(--color-text-muted);
+}
+
+.stage[data-state="done"] .stageState {
   color: var(--color-ok-text);
+}
+
+.stage[data-state="current"] .stageState {
+  color: var(--color-focus);
+}
+
+.summary {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
 }

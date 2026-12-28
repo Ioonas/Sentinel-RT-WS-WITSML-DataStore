@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, FieldGroup, Input, Select } from "@/components/ui";
+import { TimeZoneField } from "@/components/TimeZoneField";
+import { TIME_ZONE_PATTERN } from "@/lib/timeZones";
 import { ModalDialog } from "@/components/Dialog";
 import { useReauth } from "@/components/Reauth";
 import dialogStyles from "@/components/Dialog.module.css";
@@ -280,7 +282,7 @@ export type SavedChange = {
 };
 
 /** Campos de la cuenta vinculada: los descriptivos no piden reautenticación; los sensibles sí. */
-export const DESCRIPTIVE_EDIT_FIELDS = ["name", "description"] as const;
+export const DESCRIPTIVE_EDIT_FIELDS = ["name"] as const;
 export const SENSITIVE_EDIT_FIELDS = [
   { key: "field", label: "Campo" },
   { key: "country", label: "País" },
@@ -319,14 +321,15 @@ export function EditObjectDialog({
     api<ObjectOverviewView>(objectApiPath(target, "/overview"))
       .then((view) => {
         if (cancelled) return;
-        // Solo se ofrecen los campos que el objeto tiene en sus datos.
-        const present = ["name", ...SENSITIVE_EDIT_FIELDS.map((item) => item.key)].filter(
-          (key) => key === "name" || view.facts[key] !== undefined,
+        // El servidor devuelve todos los campos editables del tipo; "" significa dato ausente.
+        const editable = view.editable ?? {};
+        const keys = ["name", ...SENSITIVE_EDIT_FIELDS.map((item) => item.key)].filter(
+          (key) => key in editable,
         );
-        if (view.facts.description !== undefined) present.splice(1, 0, "description");
-        const current: Record<string, string> = { name: target.name ?? "", description: view.facts.description ?? "" };
-        for (const item of SENSITIVE_EDIT_FIELDS) current[item.key] = view.facts[item.key] ?? "";
-        setAvailable(present);
+        const current: Record<string, string> = Object.fromEntries(
+          keys.map((key) => [key, editable[key] ?? ""]),
+        );
+        setAvailable(keys);
         setOriginal(current);
         setValues(current);
       })
@@ -398,31 +401,41 @@ export function EditObjectDialog({
               onChange={(event) => setValues({ ...values, name: event.target.value })}
             />
           </Field>
-          {available.includes("description") ? (
-            <Field label="Descripción" htmlFor="edit-description">
-              <Input
-                id="edit-description"
-                maxLength={255}
-                value={values.description ?? ""}
-                onChange={(event) => setValues({ ...values, description: event.target.value })}
-              />
-            </Field>
-          ) : null}
-
           {SENSITIVE_EDIT_FIELDS.some((item) => available.includes(item.key)) ? (
           <fieldset className={css.sensitiveFields}>
             <legend>Datos sensibles</legend>
-            <p className={css.faint}>Cambiarlos pide reautenticación reciente.</p>
-            {SENSITIVE_EDIT_FIELDS.filter((item) => available.includes(item.key)).map((item) => (
-              <Field key={item.key} label={item.label} htmlFor={`edit-${item.key}`}>
-                <Input
-                  id={`edit-${item.key}`}
-                  maxLength={64}
-                  value={values[item.key] ?? ""}
-                  onChange={(event) => setValues({ ...values, [item.key]: event.target.value })}
-                />
-              </Field>
-            ))}
+            <p className={css.faint}>
+              Cambiarlos pide reautenticación reciente. Un campo vacío se quita del pozo; WITSML no
+              admite valores vacíos.
+            </p>
+            {SENSITIVE_EDIT_FIELDS.filter((item) => available.includes(item.key)).map((item) =>
+              item.key === "timeZone" ? (
+                <FieldGroup
+                  key={item.key}
+                  label={item.label}
+                  labelId="edit-timeZone-label"
+                  valid={TIME_ZONE_PATTERN.test(values.timeZone ?? "")}
+                  hint="Elija una zona de la lista o escriba un desfase como -06:00. Vacío quita el dato."
+                >
+                  <TimeZoneField
+                    id="edit-timeZone"
+                    labelId="edit-timeZone-label"
+                    value={values.timeZone ?? ""}
+                    invalid={Boolean(values.timeZone) && !TIME_ZONE_PATTERN.test(values.timeZone)}
+                    onChange={(next) => setValues({ ...values, timeZone: next })}
+                  />
+                </FieldGroup>
+              ) : (
+                <Field key={item.key} label={item.label} htmlFor={`edit-${item.key}`}>
+                  <Input
+                    id={`edit-${item.key}`}
+                    maxLength={64}
+                    value={values[item.key] ?? ""}
+                    onChange={(event) => setValues({ ...values, [item.key]: event.target.value })}
+                  />
+                </Field>
+              ),
+            )}
           </fieldset>
           ) : null}
 
@@ -462,7 +475,6 @@ export function EditObjectDialog({
 
 export function fieldLabel(key: string): string {
   if (key === "name") return "nombre";
-  if (key === "description") return "descripción";
   return SENSITIVE_EDIT_FIELDS.find((item) => item.key === key)?.label.toLowerCase() ?? key;
 }
 
