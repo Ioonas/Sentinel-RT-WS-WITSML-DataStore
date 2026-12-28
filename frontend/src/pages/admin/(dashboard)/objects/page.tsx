@@ -12,7 +12,14 @@ import { useApiQuery } from "@/lib/hooks";
 import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
 import views from "../views.module.css";
-import { AssignOwnerDialog, DeleteObjectDialog, EditObjectDialog, fieldLabel, type SavedChange } from "./ObjectDialogs";
+import {
+  AssignOwnerDialog,
+  DeleteObjectDialog,
+  EditObjectDialog,
+  ScopedWellDialog,
+  fieldLabel,
+  type SavedChange,
+} from "./ObjectDialogs";
 import { ObjectDrawer } from "./ObjectDrawer";
 import { OBJECT_TYPES, objectApiPath, objectKey, parseObjectKey, relativeTime, sameObject, typeLabel, type ObjectTarget } from "./objectLabels";
 import css from "./objects.module.css";
@@ -58,8 +65,11 @@ export default function ObjectsPage() {
 
   const profile = useApiQuery<SessionView>("/profile");
   const canWrite = can(profile.data, "admin.objects.write");
-  const canDelete = can(profile.data, "admin.objects.delete");
+  const canDelete =
+    can(profile.data, "admin.objects.delete") || can(profile.data, "admin.objects.delete_scoped");
   const canEdit = can(profile.data, "admin.objects.edit_scoped");
+  const canCreateScoped = can(profile.data, "admin.objects.create_scoped");
+  const [scopedOpen, setScopedOpen] = useState(false);
   const canAudit = can(profile.data, "admin.audit.read");
   const linked = profile.data?.linked_service_account ?? null;
 
@@ -282,13 +292,24 @@ export default function ObjectsPage() {
             <Link className={css.primaryLink} href="/admin/objects/new">
               Crear objeto
             </Link>
+          ) : canCreateScoped ? (
+            <Button onClick={() => setScopedOpen(true)}>Dar de alta un pozo</Button>
           ) : null
         }
       />
 
       {linked ? (
         <Alert tone="ok">
-          Viendo los objetos de la cuenta de servicio <strong>{linked}</strong>. Solo lectura.
+          {canEdit || canCreateScoped || canDelete ? (
+            <>
+              Cuenta vinculada <strong>{linked}</strong>. Puede editar, dar de alta y eliminar pozos
+              dentro de esta cuenta; cada cambio queda en auditoría con su motivo.
+            </>
+          ) : (
+            <>
+              Viendo los objetos de la cuenta de servicio <strong>{linked}</strong>. Solo lectura.
+            </>
+          )}
         </Alert>
       ) : null}
       {message ? <Alert tone="ok">{message}</Alert> : null}
@@ -586,6 +607,18 @@ export default function ObjectsPage() {
           onDelete={setDeleteTarget}
           onEdit={setEditTarget}
           onShowChildren={showChildren}
+        />
+      ) : null}
+
+      {scopedOpen ? (
+        <ScopedWellDialog
+          onClose={() => setScopedOpen(false)}
+          onDone={(created) => {
+            setScopedOpen(false);
+            setMessage(`${created.name || created.uid}: dado de alta en su cuenta.`);
+            results.reload();
+            wells.reload();
+          }}
         />
       ) : null}
 

@@ -184,7 +184,7 @@ export function DeleteObjectDialog({
       </h2>
       <p id="delete-object-description" className={dialogStyles.text}>
         <strong>{subjectOf(target)}</strong> dejará de existir para las cuentas WITSML. El borrado
-        queda en ChangeLog y en auditoría, y nunca es en cascada.
+        queda en ChangeLog y en auditoría, y nunca es en cascada. No se puede restaurar.
       </p>
 
       {loadError ? <Alert>{loadError}</Alert> : null}
@@ -307,6 +307,7 @@ export function EditObjectDialog({
 }) {
   const { runWithReauth } = useReauth();
   const [original, setOriginal] = useState<Record<string, string> | null>(null);
+  const [available, setAvailable] = useState<readonly string[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -318,11 +319,14 @@ export function EditObjectDialog({
     api<ObjectOverviewView>(objectApiPath(target, "/overview"))
       .then((view) => {
         if (cancelled) return;
-        const current: Record<string, string> = {
-          name: target.name ?? "",
-          description: view.facts.description ?? "",
-        };
+        // Solo se ofrecen los campos que el objeto tiene en sus datos.
+        const present = ["name", ...SENSITIVE_EDIT_FIELDS.map((item) => item.key)].filter(
+          (key) => key === "name" || view.facts[key] !== undefined,
+        );
+        if (view.facts.description !== undefined) present.splice(1, 0, "description");
+        const current: Record<string, string> = { name: target.name ?? "", description: view.facts.description ?? "" };
         for (const item of SENSITIVE_EDIT_FIELDS) current[item.key] = view.facts[item.key] ?? "";
+        setAvailable(present);
         setOriginal(current);
         setValues(current);
       })
@@ -394,19 +398,22 @@ export function EditObjectDialog({
               onChange={(event) => setValues({ ...values, name: event.target.value })}
             />
           </Field>
-          <Field label="Descripción" htmlFor="edit-description">
-            <Input
-              id="edit-description"
-              maxLength={255}
-              value={values.description ?? ""}
-              onChange={(event) => setValues({ ...values, description: event.target.value })}
-            />
-          </Field>
+          {available.includes("description") ? (
+            <Field label="Descripción" htmlFor="edit-description">
+              <Input
+                id="edit-description"
+                maxLength={255}
+                value={values.description ?? ""}
+                onChange={(event) => setValues({ ...values, description: event.target.value })}
+              />
+            </Field>
+          ) : null}
 
+          {SENSITIVE_EDIT_FIELDS.some((item) => available.includes(item.key)) ? (
           <fieldset className={css.sensitiveFields}>
             <legend>Datos sensibles</legend>
             <p className={css.faint}>Cambiarlos pide reautenticación reciente.</p>
-            {SENSITIVE_EDIT_FIELDS.map((item) => (
+            {SENSITIVE_EDIT_FIELDS.filter((item) => available.includes(item.key)).map((item) => (
               <Field key={item.key} label={item.label} htmlFor={`edit-${item.key}`}>
                 <Input
                   id={`edit-${item.key}`}
@@ -417,6 +424,7 @@ export function EditObjectDialog({
               </Field>
             ))}
           </fieldset>
+          ) : null}
 
           <Field label="Motivo del cambio" htmlFor="edit-reason" hint="Queda en auditoría. Mínimo 5 caracteres.">
             <Input
@@ -458,3 +466,99 @@ export function fieldLabel(key: string): string {
   return SENSITIVE_EDIT_FIELDS.find((item) => item.key === key)?.label.toLowerCase() ?? key;
 }
 
+
+/** Alta de pozo por la cuenta vinculada: el pozo queda a nombre de su cuenta de servicio. */
+export function ScopedWellDialog({
+  onClose,
+  onDone,
+}: {
+  onClose: () => void;
+  onDone: (created: ObjectView) => void;
+}) {
+  const [uid, setUid] = useState("");
+  const [name, setName] = useState("");
+  const [timeZone, setTimeZone] = useState("-06:00");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ready = name.trim().length > 0 && timeZone.trim().length > 0 && reason.trim().length >= 5;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api<ObjectView>("/objects/well/scoped", {
+        method: "POST",
+        body: JSON.stringify({
+          uid: uid.trim() || null,
+          name: name.trim(),
+          details: { timeZone: timeZone.trim() },
+          reason,
+        }),
+      });
+      onDone(created);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "No se pudo dar de alta el pozo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalDialog titleId="scoped-well-title" descriptionId="scoped-well-description" busy={busy} onClose={onClose}>
+      <h2 id="scoped-well-title" className={dialogStyles.title}>
+        Dar de alta un pozo
+      </h2>
+      <p id="scoped-well-description" className={dialogStyles.text}>
+        El pozo queda a nombre de su cuenta de servicio y dentro de su alcance. El alta queda en auditoría con
+        su motivo. Si no indica un uid, el sistema asigna uno.
+      </p>
+      <form className={dialogStyles.form} onSubmit={submit}>
+        <Field label="Nombre" htmlFor="scoped-well-name" hint="Hasta 64 caracteres.">
+          <Input
+            id="scoped-well-name"
+            data-initial-focus
+            required
+            maxLength={64}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Field>
+        <Field label="Uid (opcional)" htmlFor="scoped-well-uid">
+          <Input id="scoped-well-uid" maxLength={64} value={uid} onChange={(event) => setUid(event.target.value)} />
+        </Field>
+        <Field label="Zona horaria" htmlFor="scoped-well-tz" hint="Por ejemplo -06:00.">
+          <Input
+            id="scoped-well-tz"
+            required
+            maxLength={64}
+            value={timeZone}
+            onChange={(event) => setTimeZone(event.target.value)}
+          />
+        </Field>
+        <Field label="Motivo del alta" htmlFor="scoped-well-reason" hint="Queda en auditoría. Mínimo 5 caracteres.">
+          <Input
+            id="scoped-well-reason"
+            required
+            minLength={5}
+            maxLength={500}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+        {error ? <Alert>{error}</Alert> : null}
+        <div className={dialogStyles.actions}>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={busy || !ready}>
+            {busy ? "Dando de alta…" : "Dar de alta"}
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}

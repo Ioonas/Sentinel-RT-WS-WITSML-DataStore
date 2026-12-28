@@ -40,6 +40,10 @@ const PERMISSION_INFO: Record<string, PermissionInfo> = {
     label: "Dar de alta pozos de su cuenta",
     description: "Crear pozos y pozos laterales a nombre de la cuenta vinculada, que queda como dueña.",
   },
+  "admin.objects.delete_scoped": {
+    label: "Eliminar objetos de su cuenta",
+    description: "Borrar pozos y objetos dentro del alcance de la cuenta vinculada. Pide reautenticación, motivo y escribir el uid. No se pueden restaurar.",
+  },
   "admin.health.read": {
     label: "Ver estado del servicio",
     description: "Consultar si la base de datos, el correo y las demás dependencias funcionan.",
