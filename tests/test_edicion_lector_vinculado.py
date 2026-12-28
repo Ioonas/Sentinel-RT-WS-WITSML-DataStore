@@ -300,3 +300,138 @@ async def test_cambio_de_credencial_avisa_al_lector_sin_revelarla(
     assert mails, outbox.text
     assert "escritor.credencial" in mails[0]["subject"]
     assert secret not in str(outbox.json())
+
+
+async def _outbox(admin_client: AsyncClient, kind: str, recipient: str) -> list[dict]:
+    response = await admin_client.get("/admin-api/v1/mail-outbox", params={"kind": kind})
+    assert response.status_code == 200, response.text
+    return [item for item in response.json()["items"] if item["recipient"] == recipient]
+
+
+async def test_campo_vacio_se_quita_y_se_vuelve_a_llenar(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.vacio", [])
+    await _create_well(container, admin_client, csrf, "W-VAC-1", account_id)
+    linked = await _linked_reader(
+        container, admin_client, csrf, account_id, "lector.vacio@example.mx"
+    )
+    linked_csrf = linked.cookies.get("sentinel_csrf") or ""
+
+    view = await linked.get("/admin-api/v1/objects/well/W-VAC-1/overview")
+    assert view.status_code == 200, view.text
+    editable = view.json()["editable"]
+    assert set(editable) == {"name", "field", "country", "operator", "timeZone"}
+    assert editable["operator"] == "Operador original"
+    assert editable["country"] == ""
+
+    # Quitar el dato lo deja ausente (vacío en el panel) y el XML sigue siendo válido.
+    cleared = await linked.patch(
+        "/admin-api/v1/objects/well/W-VAC-1",
+        headers={"x-csrf-token": linked_csrf},
+        json={"changes": {"operator": ""}, "reason": "Operadora pendiente de confirmar"},
+    )
+    assert cleared.status_code == 200, cleared.text
+    view = await linked.get("/admin-api/v1/objects/well/W-VAC-1/overview")
+    assert view.json()["editable"]["operator"] == ""
+
+    # Un dato que no estaba se agrega en su lugar del esquema.
+    added = await linked.patch(
+        "/admin-api/v1/objects/well/W-VAC-1",
+        headers={"x-csrf-token": linked_csrf},
+        json={"changes": {"country": "México"}, "reason": "País confirmado con el cliente"},
+    )
+    assert added.status_code == 200, added.text
+    view = await linked.get("/admin-api/v1/objects/well/W-VAC-1/overview")
+    assert view.json()["editable"]["country"] == "México"
+
+
+async def test_descripcion_no_existe_en_el_pozo(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.descripcion", [])
+    await _create_well(container, admin_client, csrf, "W-VAC-4", account_id)
+    linked = await _linked_reader(
+        container, admin_client, csrf, account_id, "lector.descripcion@example.mx"
+    )
+    linked_csrf = linked.cookies.get("sentinel_csrf") or ""
+    response = await linked.patch(
+        "/admin-api/v1/objects/well/W-VAC-4",
+        headers={"x-csrf-token": linked_csrf},
+        json={"changes": {"description": "Texto"}, "reason": "Intento con un campo inexistente"},
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_nombre_vacio_se_rechaza(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.sinnombre", [])
+    await _create_well(container, admin_client, csrf, "W-VAC-2", account_id)
+    linked = await _linked_reader(
+        container, admin_client, csrf, account_id, "lector.sinnombre@example.mx"
+    )
+    linked_csrf = linked.cookies.get("sentinel_csrf") or ""
+    response = await linked.patch(
+        "/admin-api/v1/objects/well/W-VAC-2",
+        headers={"x-csrf-token": linked_csrf},
+        json={"changes": {"name": "   "}, "reason": "Intento de dejar sin nombre"},
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_alta_del_admin_queda_en_el_alcance_de_su_cuenta(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.alta.admin", [])
+    linked = await _linked_reader(
+        container, admin_client, csrf, account_id, "lector.alta.admin@example.mx"
+    )
+    created = await admin_client.post(
+        "/admin-api/v1/objects/well",
+        headers={"x-csrf-token": csrf},
+        json={"uid": "W-ADM-1", "name": "Pozo del admin", "owner_id": account_id,
+              "details": {"timeZone": "-06:00"}},
+    )
+    assert created.status_code == 201, created.text
+    seen = await linked.get("/admin-api/v1/objects/well/W-ADM-1")
+    assert seen.status_code == 200, seen.text
+    assert seen.json()["owner_id"] == account_id
+
+
+async def test_pozo_lateral_del_admin_debe_ser_de_la_misma_cuenta(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    owner = await _create_account(admin_client, csrf, "escritor.pozo.dueno", [])
+    await _create_well(container, admin_client, csrf, "W-ADM-2", owner)
+    other = await _create_account(admin_client, csrf, "escritor.pozo.otro", [])
+    response = await admin_client.post(
+        "/admin-api/v1/objects/wellbore",
+        headers={"x-csrf-token": csrf},
+        json={"uid": "WB-ADM-2", "uid_well": "W-ADM-2", "name": "Lateral", "owner_id": other},
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_cambios_de_cuenta_avisan_al_lector_vinculado(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.avisos", [])
+    await _linked_reader(container, admin_client, csrf, account_id, "lector.avisos@example.mx")
+
+    updated = await admin_client.patch(
+        f"/admin-api/v1/service-accounts/{account_id}",
+        headers={"x-csrf-token": csrf},
+        json={"can_cascade_delete": True},
+    )
+    assert updated.status_code == 200, updated.text
+    mails = await _outbox(admin_client, "service_account_changed", "lector.avisos@example.mx")
+    assert mails and "escritor.avisos" in mails[0]["subject"]
+
+    revoked = await admin_client.post(
+        f"/admin-api/v1/service-accounts/{account_id}/revoke-credential",
+        headers={"x-csrf-token": csrf},
+    )
+    assert revoked.status_code == 204, revoked.text
+    mails = await _outbox(admin_client, "service_account_changed", "lector.avisos@example.mx")
+    assert len(mails) >= 2

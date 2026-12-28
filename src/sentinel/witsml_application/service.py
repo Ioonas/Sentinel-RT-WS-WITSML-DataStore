@@ -6,6 +6,7 @@ conoce SOAP ni HTTP: recibe y devuelve cadenas XML y códigos WMLS.
 
 from __future__ import annotations
 
+import copy
 import time
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
@@ -57,7 +58,7 @@ from sentinel.witsml_application.ports import (
     object_key,
 )
 from sentinel.xml_schema import documents as xd
-from sentinel.xml_schema.namespaces import WITSML_NS
+from sentinel.xml_schema.namespaces import WITSML, WITSML_NS
 from sentinel.xml_schema.objects import WRITABLE_TYPES, spec_for
 from sentinel.xml_schema.parser import parse_xml, serialize
 from sentinel.xml_schema.serializer import (
@@ -974,6 +975,17 @@ class WitsmlStoreService:
             outcome=result,
         )
         return result
+
+    def validate_edited(self, object_type: str, element: etree._Element) -> None:
+        """El XML que deja una edición del panel tiene que cumplir el XSD de escritura.
+
+        El validador espera el documento completo (raíz ``<wells>``), así que el elemento
+        se valida dentro de una raíz de la misma forma que el alta.
+        """
+        spec = spec_for(object_type)
+        root = etree.Element(f"{WITSML}{spec.plural}", nsmap={None: WITSML_NS}, version="1.4.1.1")
+        root.append(copy.deepcopy(element))
+        self._validator.validate_document(object_type, root, operation="write")
 
     async def create_object_as_admin(
         self,

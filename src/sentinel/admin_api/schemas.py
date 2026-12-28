@@ -440,6 +440,8 @@ class ObjectOverviewView(BaseModel):
     children: list[ObjectView]
     children_truncated: bool
     facts: dict[str, str]
+    # Campos editables presentes en el XML; el valor puede ser "" (campo vacío).
+    editable: dict[str, str] = Field(default_factory=dict)
     curves: list[CurveView]
 
 

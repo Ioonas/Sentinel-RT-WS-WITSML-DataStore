@@ -28,6 +28,7 @@ from sentinel.admin_api.deps import (
     require_superadmin,
     user_view,
 )
+from sentinel.admin_api.linked_notice import notify_linked_readers
 from sentinel.admin_api.schemas import (
     AccessView,
     AdminUserUpdate,
@@ -560,6 +561,15 @@ async def get_service_account(
     return _account_view(await services.identities.get_service_account(account_id))
 
 
+_CHANGE_LABELS = {
+    "enabled": "estado (habilitada o deshabilitada)",
+    "role": "rol",
+    "grants": "permisos",
+    "well_scope": "alcance de pozos",
+    "can_cascade_delete": "borrado en cascada",
+}
+
+
 @router.patch("/service-accounts/{account_id}", response_model=ServiceAccountView)
 async def update_service_account(
     account_id: str,
@@ -599,6 +609,18 @@ async def update_service_account(
     )
     # Sin esto se confirma después de responder, y la siguiente petición (la recarga del
     # panel o un borrado por SOAP) podría usar todavía los permisos anteriores.
+    changed = [
+        _CHANGE_LABELS[name]
+        for name in ("enabled", "role", "grants", "well_scope", "can_cascade_delete")
+        if name in payload.model_fields_set and getattr(payload, name) is not None
+    ]
+    if changed:
+        await notify_linked_readers(
+            services,
+            account.id,
+            change="cambio de " + ", ".join(changed) + " de la cuenta",
+            actor=auth.principal.name,
+        )
     await services.session.commit()
     return _account_view(account)
 
@@ -734,6 +756,12 @@ async def revoke_credential(
         correlation=correlation_id(request),
         object_type="service_account",
         object_uid=account_id,
+    )
+    await notify_linked_readers(
+        services,
+        account_id,
+        change="credencial revocada: la cuenta no puede conectarse hasta asignarle una nueva",
+        actor=auth.principal.name,
     )
 
 
@@ -1367,6 +1395,12 @@ async def invite_web_access(
         object_uid=account_id,
         details={"email": invitation.email},
     )
+    await notify_linked_readers(
+        services,
+        account_id,
+        change="se invitó a una persona nueva como lector vinculado",
+        actor=auth.principal.name,
+    )
     settings = request.app.state.container.settings
     return InvitationView(
         id=invitation.id,
@@ -1401,4 +1435,10 @@ async def remove_web_access(
         details={"email": user.email},
     )
     await services.mail.enqueue_sessions_closed(user.email, 1)
+    await notify_linked_readers(
+        services,
+        account_id,
+        change="se quitó el acceso web de una persona vinculada",
+        actor=auth.principal.name,
+    )
     return MessageView(message=f"Se quitó el acceso web de {user.email}.")

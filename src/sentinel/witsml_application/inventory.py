@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
+
+from lxml import etree
 
 from sentinel.identity_access.domain import Principal
 from sentinel.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -14,6 +17,14 @@ from sentinel.witsml_application.domain.models import (
     MudLogRecord,
     StoredObject,
     TrajectoryRecord,
+)
+from sentinel.witsml_application.editable import SENSITIVE_FIELDS as SENSITIVE_EDIT_FIELDS
+from sentinel.witsml_application.editable import (
+    WELL_EDITABLE,
+    WELLBORE_EDITABLE,
+    apply_change,
+    editable_for,
+    read_values,
 )
 from sentinel.witsml_application.ports import (
     ChangeLogRepositoryPort,
@@ -68,6 +79,8 @@ class ObjectOverview:
     children_truncated: bool
     facts: dict[str, str]
     curves: list[CurveSummary]
+    # Campos editables del objeto; "" cuando el dato no está en el XML.
+    editable: dict[str, str]
 
 
 # Campos que se leen del XML de pozos y pozos laterales para el detalle (son documentos pequeños).
@@ -77,11 +90,10 @@ OVERVIEW_CHILDREN_LIMIT = 500
 OVERVIEW_CURVES_LIMIT = 200
 
 
-# Campos que la cuenta vinculada puede cambiar. Los descriptivos no piden reautenticación;
-# los sensibles sí. Todo cambio pide motivo y queda en la auditoría.
-DESCRIPTIVE_FIELDS: frozenset[str] = frozenset({"name", "description"})
-SENSITIVE_FIELDS: frozenset[str] = frozenset({"field", "country", "operator", "timeZone"})
-EDITABLE_FIELDS: frozenset[str] = DESCRIPTIVE_FIELDS | SENSITIVE_FIELDS
+# Campos editables: el nombre no pide reautenticación; los sensibles sí. Todo cambio pide
+# motivo y queda en la auditoría. La tabla por tipo vive en ``editable``.
+EDITABLE_FIELDS: frozenset[str] = frozenset(WELL_EDITABLE) | frozenset(WELLBORE_EDITABLE)
+SENSITIVE_FIELDS: frozenset[str] = SENSITIVE_EDIT_FIELDS
 
 
 class InventoryService:
@@ -220,7 +232,13 @@ class InventoryService:
             children_truncated=truncated,
             facts=facts,
             curves=curves,
+            editable=self._editable_values(object_type, record),
         )
+
+    def _editable_values(self, object_type: str, record: StoredObject) -> dict[str, str]:
+        if object_type not in ("well", "wellbore"):
+            return {}
+        return read_values(parse_xml(record.xml), object_type)
 
     async def _children(self, object_type: str, record: StoredObject) -> list[ObjectSummary]:
         limit = OVERVIEW_CHILDREN_LIMIT + 1
@@ -334,28 +352,36 @@ class InventoryService:
         uid_wellbore: str | None = None,
         principal: Principal | None = None,
         actor: str = "admin",
+        validate: Callable[[str, etree._Element], None] | None = None,
     ) -> ObjectSummary:
         """Cambia campos de un pozo o pozo lateral dentro del alcance del principal.
 
-        Solo se aceptan los campos de EDITABLE_FIELDS y deben existir en el objeto:
-        la edición no agrega elementos nuevos, así el XML sigue su orden y su esquema.
+        Solo se aceptan los campos editables del tipo. Un valor vacío quita el elemento
+        opcional; un valor nuevo se inserta en el orden del esquema. El XML resultante se
+        valida antes de guardar.
         """
         if object_type not in ("well", "wellbore"):
             raise ValidationError(
                 "La edición desde el panel solo aplica a pozos y pozos laterales."
             )
-        unknown = sorted(set(changes) - EDITABLE_FIELDS)
+        allowed = set(editable_for(object_type))
+        unknown = sorted(set(changes) - allowed)
         if unknown:
             raise ValidationError("Campo no editable: " + ", ".join(unknown) + ".")
+        cleaned = {key: value.strip() for key, value in changes.items()}
+        # El nombre es obligatorio en WITSML; los campos opcionales se quitan con "".
+        if cleaned.get("name") == "":
+            raise ValidationError("El nombre no puede quedar vacío.")
         record = await self._get(object_type, uid, uid_well, uid_wellbore)
         if record is None or not await self._visible(principal, object_type, record):
             raise NotFoundError("Objeto no encontrado.")
         element = parse_xml(record.xml)
         xd.ensure_namespace(element)
-        for field, value in changes.items():
-            if xd.child(element, field) is None:
-                raise ValidationError(f"El objeto no tiene el campo {field}.")
-            xd.set_child_text(element, field, value)
+        for field, value in cleaned.items():
+            apply_change(element, object_type, field, value)
+        if validate is not None:
+            # Lo que se guarda tiene que cumplir el XSD; si no, el cambio se rechaza.
+            validate(object_type, element)
         fields = (
             xd.parse_well_fields(element)
             if object_type == "well"

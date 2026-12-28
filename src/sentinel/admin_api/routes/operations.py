@@ -14,6 +14,7 @@ from sentinel.admin_api.deps import (
     require_permission,
     require_recent_auth,
 )
+from sentinel.admin_api.linked_notice import notify_linked_readers
 from sentinel.admin_api.schemas import (
     CurveView,
     DependencyHealthView,
@@ -187,6 +188,12 @@ async def _create_object(
     # Valida que la cuenta exista; luego el alta y las lecturas quedan acotadas a ella.
     await services.identities.get_service_account(payload.owner_id)
     services.repos.bind_owner(payload.owner_id)
+    if object_type == "wellbore" and payload.uid_well:
+        # El pozo lateral solo puede colgar de un pozo de la misma cuenta dueña.
+        try:
+            await services.inventory.get("well", payload.uid_well)
+        except NotFoundError as exc:
+            raise ValidationError("El pozo indicado no pertenece a la cuenta dueña.") from exc
     try:
         uid = await services.witsml.create_object_as_admin(
             object_type,
@@ -199,6 +206,9 @@ async def _create_object(
         if exc.wmls_code == int(WmlsCode.DUPLICATE_OBJECT):
             raise ConflictError("Ya existe un objeto con ese uid.") from exc
         raise ValidationError(str(exc)) from exc
+    if object_type == "well":
+        # Igual que WMLS y el alta de la cuenta vinculada: el pozo entra al alcance de su dueña.
+        await services.identities.add_well_to_scope(payload.owner_id, uid)
     await audit(
         services,
         auth,
@@ -212,6 +222,13 @@ async def _create_object(
             "owner_id": payload.owner_id,
             "fields": sorted(payload.details),
         },
+    )
+    tipo = "pozo" if object_type == "well" else "pozo lateral"
+    await notify_linked_readers(
+        services,
+        payload.owner_id,
+        change=f"alta de {tipo} «{payload.name}» ({uid})",
+        actor=auth.principal.name,
     )
     item = await services.inventory.get(
         object_type, uid, uid_well=payload.uid_well, uid_wellbore=None
@@ -253,6 +270,20 @@ async def assign_object_owner(
             "previous_owner_id": payload.current_owner,
             "moved": moved,
         },
+    )
+    # Quien pierde el objeto y quien lo recibe deben enterarse.
+    if current not in (None, OWNER_UNASSIGNED):
+        await notify_linked_readers(
+            services,
+            current,
+            change=f"salida del objeto {payload.uid} de la cuenta",
+            actor=auth.principal.name,
+        )
+    await notify_linked_readers(
+        services,
+        payload.owner_id,
+        change=f"entrada del objeto {payload.uid} a la cuenta",
+        actor=auth.principal.name,
     )
     services.repos.bind_owner(payload.owner_id)
     item = await services.inventory.get(
@@ -340,6 +371,7 @@ async def get_object_overview(
         children=[_object_view(child) for child in overview.children],
         children_truncated=overview.children_truncated,
         facts=overview.facts,
+        editable=overview.editable,
         curves=[
             CurveView(
                 mnemonic=curve.mnemonic,
@@ -429,6 +461,14 @@ async def create_scoped_object(
             "fields": sorted(payload.details),
         },
     )
+    tipo = "pozo" if object_type == "well" else "pozo lateral"
+    await notify_linked_readers(
+        services,
+        account_id,
+        change=f"alta de {tipo} «{payload.name}» ({uid})",
+        actor=auth.principal.name,
+        reason=payload.reason,
+    )
     item = await services.inventory.get(
         object_type,
         uid,
@@ -460,6 +500,7 @@ async def edit_object(
         uid,
         payload.changes,
         changed_at=now,
+        validate=services.witsml.validate_edited,
         uid_well=uid_well,
         uid_wellbore=uid_wellbore,
         principal=auth.principal,
@@ -478,6 +519,13 @@ async def edit_object(
             "reason": payload.reason,
             "owner_id": owner,
         },
+    )
+    await notify_linked_readers(
+        services,
+        item.owner_id,
+        change=f"cambio de datos ({', '.join(sorted(payload.changes))}) en el objeto {uid}",
+        actor=auth.principal.name,
+        reason=payload.reason,
     )
     return _object_view(item)
 
@@ -503,15 +551,14 @@ async def delete_object(
     if payload.confirmation.strip() != uid:
         raise ValidationError("La confirmación debe coincidir exactamente con el uid del objeto.")
     await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
-    if not auth.principal.has(AdminPermission.OBJECTS_DELETE):
-        # El lector vinculado solo borra objetos de su cuenta y dentro de su alcance.
-        await services.inventory.get(
-            object_type,
-            uid,
-            uid_well=uid_well,
-            uid_wellbore=uid_wellbore,
-            principal=auth.principal,
-        )
+    # El lector vinculado solo borra objetos de su cuenta y dentro de su alcance.
+    target = await services.inventory.get(
+        object_type,
+        uid,
+        uid_well=uid_well,
+        uid_wellbore=uid_wellbore,
+        principal=None if auth.principal.has(AdminPermission.OBJECTS_DELETE) else auth.principal,
+    )
     await services.inventory.delete(
         object_type,
         uid,
@@ -531,6 +578,13 @@ async def delete_object(
             # Un lector vinculado no envía owner: la cuenta dueña es la suya.
             "owner_id": auth.principal.owner_id or owner,
         },
+    )
+    await notify_linked_readers(
+        services,
+        target.owner_id,
+        change=f"borrado de {object_type} {uid} (no se puede restaurar)",
+        actor=auth.principal.name,
+        reason=payload.reason,
     )
     return MessageView(message="Objeto eliminado y registrado en ChangeLog.")
 

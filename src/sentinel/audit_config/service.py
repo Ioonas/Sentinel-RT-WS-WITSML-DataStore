@@ -500,6 +500,46 @@ class MailService:
             )
         )
 
+    async def enqueue_service_account_changed(
+        self,
+        recipient: str,
+        account_name: str,
+        *,
+        change: str,
+        actor: str,
+        reason: str | None,
+    ) -> None:
+        """Avisa a una persona vinculada de un cambio en su cuenta de servicio.
+
+        Describe qué cambió, quién lo hizo y el motivo. Nunca incluye credenciales ni
+        valores de los campos: solo los nombres de lo que cambió.
+        """
+        lines = [
+            f"Hubo un cambio en la cuenta de servicio «{account_name}», a la que está "
+            "vinculada su cuenta de administración.",
+            "",
+            f"Qué cambió: {change}.",
+            f"Lo hizo: {actor}.",
+        ]
+        if reason:
+            lines.append(f"Motivo: {reason}")
+        lines += [
+            "",
+            "Si no reconoce este cambio, avise de inmediato a un superadministrador.",
+        ]
+        await self._outbox.enqueue(
+            MailJob(
+                id=self._ids.new_uid(),
+                kind=MailKind.SERVICE_ACCOUNT_CHANGED.value,
+                recipient=recipient,
+                subject=(
+                    f"Cambio en la cuenta {account_name} - Sentinel RT&WS WITSML DataStore"
+                ),
+                body="\n".join(lines),
+                created_at=self._clock.now(),
+            )
+        )
+
     async def list_jobs(
         self,
         *,

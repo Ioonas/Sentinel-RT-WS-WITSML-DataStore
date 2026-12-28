@@ -139,3 +139,4 @@ class MailKind(StrEnum):
     SESSIONS_CLOSED = "sessions_closed"
     ACCOUNT_DELETED = "account_deleted"
     CREDENTIAL_ROTATED = "credential_rotated"
+    SERVICE_ACCOUNT_CHANGED = "service_account_changed"
