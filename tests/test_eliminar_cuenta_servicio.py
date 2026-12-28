@@ -118,6 +118,14 @@ async def test_purga_de_archivadas_antiguas_libera_objetos(
 
     assert await purge_archived_service_accounts(container) == 1
     assert account_id not in await _account_ids(admin_client)
+    purged = await admin_client.get(
+        f"{API}/audit-events", params={"action": "service-account.purged"}
+    )
+    assert purged.status_code == 200, purged.text
+    entry = next(item for item in purged.json()["items"] if item["object_uid"] == account_id)
+    assert entry["channel"] == "system"
+    assert entry["actor_name"] == "Retención de cuentas archivadas"
+    assert entry["details"]["service"] == "Retención de cuentas archivadas"
     unassigned = await admin_client.get(
         f"{API}/objects", params={"objectType": "all", "owner": "none"}
     )

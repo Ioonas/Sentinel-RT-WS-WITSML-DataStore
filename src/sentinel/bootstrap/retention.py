@@ -10,7 +10,11 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from sentinel.audit_config.domain import AuditChannel, AuditResult
+from sentinel.audit_config.domain import (
+    SYSTEM_SERVICE_RETENTION,
+    AuditChannel,
+    AuditResult,
+)
 from sentinel.bootstrap.container import Container
 from sentinel.shared.errors import ConflictError
 
@@ -35,14 +39,18 @@ async def purge_archived_service_accounts(container: Container) -> int:
                 account = await services.identities.delete_service_account(account_id)
                 await services.audit.record(
                     actor_id=None,
-                    actor_name="sistema",
+                    actor_name=SYSTEM_SERVICE_RETENTION,
                     channel=AuditChannel.SYSTEM,
                     action="service-account.purged",
                     result=AuditResult.SUCCESS,
                     correlation_id=f"retention:{account.id}",
                     object_type="service_account",
                     object_uid=account.id,
-                    details={"name": account.name, "released_objects": released},
+                    details={
+                        "service": SYSTEM_SERVICE_RETENTION,
+                        "name": account.name,
+                        "released_objects": released,
+                    },
                 )
             purged += 1
         except ConflictError as exc:

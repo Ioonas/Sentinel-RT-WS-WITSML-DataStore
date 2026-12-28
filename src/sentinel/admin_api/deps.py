@@ -81,6 +81,15 @@ def require_permission(permission: AdminPermission):
     return dependency
 
 
+def require_any_permission(*permissions: AdminPermission):
+    async def dependency(auth: AuthContext = Depends(get_auth)) -> AuthContext:
+        if not any(auth.principal.has(permission) for permission in permissions):
+            raise PermissionDenied("No tiene permiso para esta operación.")
+        return auth
+
+    return dependency
+
+
 def require_superadmin(auth: AuthContext = Depends(get_auth)) -> AuthContext:
     if not auth.principal.is_superadmin:
         raise PermissionDenied("Requiere superadministrador.")

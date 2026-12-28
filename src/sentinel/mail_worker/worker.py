@@ -12,7 +12,13 @@ import smtplib
 from datetime import timedelta
 from email.message import EmailMessage
 
-from sentinel.audit_config.domain import SERVICE_MAIL_WORKER, AuditChannel, AuditResult, MailJob
+from sentinel.audit_config.domain import (
+    SERVICE_MAIL_WORKER,
+    SYSTEM_SERVICE_MAIL,
+    AuditChannel,
+    AuditResult,
+    MailJob,
+)
 from sentinel.bootstrap.container import Container
 from sentinel.bootstrap.restart import ServiceLifecycle
 from sentinel.bootstrap.settings import Settings
@@ -50,12 +56,17 @@ class MailWorker:
                     )
                     await services.audit.record(
                         actor_id=None,
-                        actor_name="mail-worker",
+                        actor_name=SYSTEM_SERVICE_MAIL,
                         channel=AuditChannel.MAIL,
                         action="mail.delivery.failed",
                         result=AuditResult.ERROR,
                         correlation_id=f"mail:{job.id}",
-                        details={"kind": job.kind, "attempts": job.attempts},
+                        details={
+                            "service": SYSTEM_SERVICE_MAIL,
+                            "job": job.id,
+                            "kind": job.kind,
+                            "attempts": job.attempts,
+                        },
                     )
                 else:
                     await services.repos.mail.mark_sent(job.id, now)

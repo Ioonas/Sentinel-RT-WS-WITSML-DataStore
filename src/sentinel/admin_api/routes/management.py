@@ -626,6 +626,12 @@ async def rotate_credential(
         object_uid=account_id,
         details={"credential_source": "generated" if secret is not None else "admin"},
     )
+    # Quien usa la cuenta desde el panel debe enterarse, sin recibir la credencial.
+    account = await services.identities.get_service_account(account_id)
+    for linked in await services.identities.linked_users(account_id):
+        await services.mail.enqueue_credential_rotated(
+            linked.email, account.name, generated=secret is not None
+        )
     if secret is None:
         return CredentialView(
             secret=None,

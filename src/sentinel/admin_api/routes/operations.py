@@ -9,6 +9,7 @@ from sentinel.admin_api.deps import (
     audit,
     correlation_id,
     get_services,
+    require_any_permission,
     require_csrf,
     require_permission,
     require_recent_auth,
@@ -488,7 +489,11 @@ async def delete_object(
     payload: ObjectDeleteRequest,
     request: Request,
     auth: AuthContext = Depends(require_recent_auth),
-    _: AuthContext = Depends(require_permission(AdminPermission.OBJECTS_DELETE)),
+    _: AuthContext = Depends(
+        require_any_permission(
+            AdminPermission.OBJECTS_DELETE, AdminPermission.OBJECTS_DELETE_SCOPED
+        )
+    ),
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
     uid_well: str | None = None,
@@ -498,6 +503,15 @@ async def delete_object(
     if payload.confirmation.strip() != uid:
         raise ValidationError("La confirmación debe coincidir exactamente con el uid del objeto.")
     await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
+    if not auth.principal.has(AdminPermission.OBJECTS_DELETE):
+        # El lector vinculado solo borra objetos de su cuenta y dentro de su alcance.
+        await services.inventory.get(
+            object_type,
+            uid,
+            uid_well=uid_well,
+            uid_wellbore=uid_wellbore,
+            principal=auth.principal,
+        )
     await services.inventory.delete(
         object_type,
         uid,
@@ -512,7 +526,11 @@ async def delete_object(
         correlation=correlation_id(request),
         object_type=object_type,
         object_uid=uid,
-        details={"reason": payload.reason, "owner_id": owner},
+        details={
+            "reason": payload.reason,
+            # Un lector vinculado no envía owner: la cuenta dueña es la suya.
+            "owner_id": auth.principal.owner_id or owner,
+        },
     )
     return MessageView(message="Objeto eliminado y registrado en ChangeLog.")
 

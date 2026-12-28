@@ -467,6 +467,39 @@ class MailService:
             )
         )
 
+    async def enqueue_credential_rotated(
+        self, recipient: str, account_name: str, *, generated: bool
+    ) -> None:
+        """Avisa a una persona vinculada de que la credencial de su cuenta cambió.
+
+        El mensaje nunca incluye la credencial: si la necesita, la pide al administrador.
+        """
+        origin = (
+            "Se generó una credencial nueva."
+            if generated
+            else "El administrador definió una credencial nueva."
+        )
+        await self._outbox.enqueue(
+            MailJob(
+                id=self._ids.new_uid(),
+                kind=MailKind.CREDENTIAL_ROTATED.value,
+                recipient=recipient,
+                subject=(
+                    f"Credencial cambiada en la cuenta {account_name} - "
+                    "Sentinel RT&WS WITSML DataStore"
+                ),
+                body=(
+                    f"La credencial de la cuenta de servicio «{account_name}», a la que está "
+                    "vinculada su cuenta de administración, cambió.\n\n"
+                    f"{origin} Por seguridad, este mensaje no incluye la credencial: "
+                    "si la necesita para seguir operando, solicítela a un superadministrador "
+                    "por un canal seguro.\n\n"
+                    "Si no reconoce este cambio, avise de inmediato a un superadministrador."
+                ),
+                created_at=self._clock.now(),
+            )
+        )
+
     async def list_jobs(
         self,
         *,

@@ -34,6 +34,7 @@ class AdminPermission(StrEnum):
     OBJECTS_EDIT_SCOPED = "admin.objects.edit_scoped"
     # Alta de pozos y pozos laterales por la cuenta vinculada; el dueño es su cuenta.
     OBJECTS_CREATE_SCOPED = "admin.objects.create_scoped"
+    OBJECTS_DELETE_SCOPED = "admin.objects.delete_scoped"
     HEALTH_READ = "admin.health.read"
     ROLES_READ = "admin.roles.read"
 
@@ -89,6 +90,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             AdminPermission.OBJECTS_READ.value,
             AdminPermission.OBJECTS_EDIT_SCOPED.value,
             AdminPermission.OBJECTS_CREATE_SCOPED.value,
+            AdminPermission.OBJECTS_DELETE_SCOPED.value,
         }
     ),
 }

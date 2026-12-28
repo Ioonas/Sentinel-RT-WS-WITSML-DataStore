@@ -205,3 +205,98 @@ async def test_lector_no_usa_el_alta_de_administrador(
         json={"uid": "W-NO-1", "name": "No", "owner_id": account_id},
     )
     assert response.status_code == 403, response.text
+
+
+async def test_lector_borra_pozo_de_su_cuenta_y_queda_auditado(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.borrado", [])
+    await _create_well(container, admin_client, csrf, "W-DEL-1", account_id)
+    linked = await _linked_reader(
+        container, admin_client, csrf, account_id, "lector.borrado@example.mx"
+    )
+    linked_csrf = linked.cookies.get("sentinel_csrf") or ""
+
+    response = await linked.post(
+        "/admin-api/v1/objects/well/W-DEL-1/delete",
+        headers={"x-csrf-token": linked_csrf},
+        json={"reason": "Pozo duplicado del alta", "confirmation": "W-DEL-1"},
+    )
+    assert response.status_code == 200, response.text
+
+    gone = await admin_client.get(
+        "/admin-api/v1/objects/well/W-DEL-1", params={"owner": account_id}
+    )
+    assert gone.status_code == 404, gone.text
+
+    audit = await admin_client.get(
+        "/admin-api/v1/audit-events", params={"action": "object.deleted"}
+    )
+    assert audit.status_code == 200, audit.text
+    entries = [item for item in audit.json()["items"] if item["object_uid"] == "W-DEL-1"]
+    assert entries and entries[0]["details"]["owner_id"] == account_id
+
+
+async def test_lector_no_borra_pozo_ajeno(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    owner = await _create_account(admin_client, csrf, "escritor.borrado.ajeno", [])
+    await _create_well(container, admin_client, csrf, "W-DEL-2", owner)
+    other = await _create_account(admin_client, csrf, "escritor.borrado.otro", [])
+    linked = await _linked_reader(
+        container, admin_client, csrf, other, "lector.borrado.ajeno@example.mx"
+    )
+    linked_csrf = linked.cookies.get("sentinel_csrf") or ""
+
+    response = await linked.post(
+        "/admin-api/v1/objects/well/W-DEL-2/delete",
+        headers={"x-csrf-token": linked_csrf},
+        json={"reason": "Intento fuera de alcance", "confirmation": "W-DEL-2"},
+    )
+    assert response.status_code == 404, response.text
+
+    still = await admin_client.get("/admin-api/v1/objects/well/W-DEL-2", params={"owner": owner})
+    assert still.status_code == 200, still.text
+
+
+async def test_borrado_exige_escribir_el_uid(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.uid", [])
+    await _create_well(container, admin_client, csrf, "W-DEL-3", account_id)
+    linked = await _linked_reader(
+        container, admin_client, csrf, account_id, "lector.uid@example.mx"
+    )
+    linked_csrf = linked.cookies.get("sentinel_csrf") or ""
+
+    response = await linked.post(
+        "/admin-api/v1/objects/well/W-DEL-3/delete",
+        headers={"x-csrf-token": linked_csrf},
+        json={"reason": "Confirmación incorrecta", "confirmation": "otro-uid"},
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_cambio_de_credencial_avisa_al_lector_sin_revelarla(
+    container: Container, admin_client: AsyncClient, csrf: str
+) -> None:
+    account_id = await _create_account(admin_client, csrf, "escritor.credencial", [])
+    await _linked_reader(container, admin_client, csrf, account_id, "lector.credencial@example.mx")
+
+    secret = "Tinta-Verde-Nube-Rota-2026"
+    rotated = await admin_client.post(
+        f"/admin-api/v1/service-accounts/{account_id}/rotate-credential",
+        headers={"x-csrf-token": csrf},
+        json={"credential": secret},
+    )
+    assert rotated.status_code == 200, rotated.text
+
+    outbox = await admin_client.get(
+        "/admin-api/v1/mail-outbox", params={"kind": "credential_rotated"}
+    )
+    assert outbox.status_code == 200, outbox.text
+    destino = "lector.credencial@example.mx"
+    mails = [item for item in outbox.json()["items"] if item["recipient"] == destino]
+    assert mails, outbox.text
+    assert "escritor.credencial" in mails[0]["subject"]
+    assert secret not in str(outbox.json())

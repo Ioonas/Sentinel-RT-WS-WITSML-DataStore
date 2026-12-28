@@ -68,6 +68,9 @@ class ServerConfig:
 SERVICE_WITSML = "witsml"
 SERVICE_ADMIN = "admin"
 SERVICE_MAIL_WORKER = "mail-worker"
+#: Nombre legible de los procesos internos que registran en el canal Sistema.
+SYSTEM_SERVICE_RETENTION = "Retención de cuentas archivadas"
+SYSTEM_SERVICE_MAIL = "Servicio de correo"
 SERVICE_NAMES: tuple[str, ...] = (SERVICE_WITSML, SERVICE_ADMIN, SERVICE_MAIL_WORKER)
 
 
@@ -135,3 +138,4 @@ class MailKind(StrEnum):
     RECOVERY = "recovery"
     SESSIONS_CLOSED = "sessions_closed"
     ACCOUNT_DELETED = "account_deleted"
+    CREDENTIAL_ROTATED = "credential_rotated"
