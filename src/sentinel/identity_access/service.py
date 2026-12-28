@@ -75,6 +75,8 @@ def _register_failure(record, now: datetime) -> None:
         record.locked_until = now + LOCKOUT_DURATION
         record.failed_attempts = 0
 INVITATION_TTL = timedelta(hours=72)
+# Vigencia del enlace de restablecimiento de contraseña (también se cita en el correo).
+PASSWORD_RESET_TTL = timedelta(hours=1)
 # Tiempo que una cuenta archivada permanece antes de su borrado automático.
 ARCHIVE_GRACE = timedelta(days=3)
 
@@ -838,7 +840,7 @@ class IdentityService:
             PasswordResetRecord(
                 token_hash=self._tokens.hash_token(token),
                 user_id=user.id,
-                expires_at=now + timedelta(hours=1),
+                expires_at=now + PASSWORD_RESET_TTL,
                 created_at=now,
             )
         )

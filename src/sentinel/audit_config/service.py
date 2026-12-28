@@ -10,7 +10,7 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sentinel.audit_config.domain import (
@@ -380,6 +380,17 @@ class SetupService:
         )
 
 
+# Deben coincidir con identity_access (INVITATION_TTL y PASSWORD_RESET_TTL);
+# tests/test_redaccion_correos.py lo verifica.
+INVITATION_VALID_FOR = timedelta(hours=72)
+PASSWORD_RESET_VALID_FOR = timedelta(hours=1)
+
+
+def _valid_for_text(delta: timedelta) -> str:
+    hours = int(delta.total_seconds() // 3600)
+    return "1 hora" if hours == 1 else f"{hours} horas"
+
+
 class MailService:
     """Encola correo en PostgreSQL; el worker SMTP lo envía fuera de la solicitud."""
 
@@ -405,9 +416,13 @@ class MailService:
                 recipient=recipient,
                 subject="Invitación a Sentinel RT&WS WITSML DataStore",
                 body=(
-                    "Ha sido invitado a Sentinel RT&WS WITSML DataStore.\n"
-                    f"Establezca su contraseña con este enlace de un solo uso: {link}\n"
-                    "Si no esperaba esta invitación, ignore este mensaje."
+                    "Hola,\n\n"
+                    "Le invitaron a acceder a Sentinel RT&WS WITSML DataStore.\n\n"
+                    "Para activar su acceso, cree su contraseña en este enlace:\n"
+                    f"{link}\n\n"
+                    "El enlace es de un solo uso y "
+                    f"vence en {_valid_for_text(INVITATION_VALID_FOR)}.\n\n"
+                    "Si no esperaba esta invitación, ignore este mensaje y no comparta el enlace."
                 ),
                 created_at=self._clock.now(),
             )
@@ -421,9 +436,15 @@ class MailService:
                 recipient=recipient,
                 subject="Sesiones cerradas - Sentinel RT&WS WITSML DataStore",
                 body=(
-                    f"Se cerraron {closed} sesión(es) activa(s) de su cuenta de administración.\n"
-                    "Si no reconoce esta acción, cambie su contraseña "
-                    "y avise a un superadministrador.\n"
+                    (
+                        f"Se cerró {closed} sesión de su cuenta de administración."
+                        if closed == 1
+                        else f"Se cerraron {closed} sesiones de su cuenta de administración."
+                    )
+                    + "\n\n"
+                    "Para volver a entrar, inicie sesión de nuevo.\n\n"
+                    "Si no reconoce esta acción, cambie su contraseña de inmediato "
+                    "y avise a un superadministrador."
                 ),
                 created_at=self._clock.now(),
             )
@@ -437,9 +458,10 @@ class MailService:
                 recipient=recipient,
                 subject="Cuenta eliminada - Sentinel RT&WS WITSML DataStore",
                 body=(
-                    "Su cuenta de administración fue eliminada y sus sesiones se cerraron.\n"
-                    "Ya no puede iniciar sesión. Si cree que fue un error, "
-                    "contacte a un superadministrador.\n"
+                    "Su cuenta de administración de Sentinel RT&WS WITSML DataStore "
+                    "fue eliminada y sus sesiones se cerraron.\n\n"
+                    "Ya no podrá iniciar sesión. Si cree que se trata de un error, "
+                    "comuníquese con un superadministrador."
                 ),
                 created_at=self._clock.now(),
             )
@@ -479,9 +501,15 @@ class MailService:
                 recipient=recipient,
                 subject="Recuperación de acceso - Sentinel RT&WS WITSML DataStore",
                 body=(
-                    "Solicitud de recuperación de acceso.\n"
-                    f"Use este enlace de un solo uso: {link}\n"
-                    "Si no realizó la solicitud, ignore este mensaje."
+                    "Se solicitó restablecer la contraseña de su cuenta de administración. "
+                    "Puede haberla pedido usted o un superadministrador.\n\n"
+                    "Para elegir una contraseña nueva, use este enlace:\n"
+                    f"{link}\n\n"
+                    "El enlace es de un solo uso y "
+                    f"vence en {_valid_for_text(PASSWORD_RESET_VALID_FOR)}.\n\n"
+                    "Si no pidió este cambio, ignore este mensaje: su contraseña no cambia "
+                    "mientras no use el enlace. "
+                    "Si le preocupa su cuenta, avise a un superadministrador."
                 ),
                 created_at=self._clock.now(),
             )
