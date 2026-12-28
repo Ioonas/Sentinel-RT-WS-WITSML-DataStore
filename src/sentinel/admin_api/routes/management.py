@@ -977,6 +977,7 @@ async def create_invitation(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationView:
+    services.mail.require_public_origin()
     invitation, token = await services.identities.create_invitation(
         email=payload.email,
         role=payload.role,
@@ -1048,6 +1049,7 @@ async def resend_invitation(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationView:
+    services.mail.require_public_origin()
     invitation, token = await services.identities.resend_invitation(
         invitation_id, created_by=auth.principal.id
     )
@@ -1380,6 +1382,7 @@ async def invite_web_access(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationView:
+    services.mail.require_public_origin()
     invitation, token = await services.identities.invite_linked_user(
         account_id=account_id,
         email=payload.email,

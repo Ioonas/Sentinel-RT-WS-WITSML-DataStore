@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from sentinel.audit_config.domain import MailJob
 from sentinel.audit_config.service import (
     INVITATION_VALID_FOR,
@@ -11,6 +13,7 @@ from sentinel.audit_config.service import (
     MailService,
 )
 from sentinel.identity_access.service import INVITATION_TTL, PASSWORD_RESET_TTL
+from sentinel.shared.errors import ValidationError
 
 
 class _Outbox:
@@ -45,8 +48,19 @@ async def test_invitacion_explica_enlace_y_vigencia() -> None:
     assert job.recipient == "ana@example.com"
     assert "https://admin.example.com/admin/accept-invitation?token=tok123" in job.body
     assert "vence en 72 horas" in job.body
-    assert "un solo uso" in job.body
-    assert "Si no esperaba esta invitación, ignore este mensaje" in job.body
+    assert "solo sirve una vez" in job.body
+    assert "Si no esperaba esta invitación, puede ignorar este mensaje" in job.body
+    assert job.subject == "Su invitación a Sentinel RT&WS WITSML DataStore"
+
+
+async def test_enlace_sin_esquema_no_se_encola() -> None:
+    outbox = _Outbox()
+    service = MailService(outbox, _Clock(), _Ids(), "admin.example.com")
+    with pytest.raises(ValidationError, match="SENTINEL_ADMIN_ORIGIN"):
+        await service.enqueue_invitation("ana@example.com", "tok123")
+    with pytest.raises(ValidationError, match="SENTINEL_ADMIN_ORIGIN"):
+        await service.enqueue_recovery("ana@example.com", "tok456")
+    assert outbox.jobs == []
 
 
 async def test_recuperacion_no_dice_quien_la_pidio_y_vence_en_una_hora() -> None:

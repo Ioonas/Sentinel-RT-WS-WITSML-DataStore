@@ -405,24 +405,42 @@ class MailService:
         self._clock = clock
         self._ids = ids
         # Las ligas de correo abren páginas del frontend de administración, no de la API.
-        self._base = admin_base_url.rstrip("/")
+        self._base = admin_base_url.strip().rstrip("/")
+
+    def require_public_origin(self) -> None:
+        """Falla antes de crear nada si el correo no podría llevar un enlace que abra."""
+        if not self._base.startswith(("http://", "https://")):
+            raise ValidationError(
+                "No se puede enviar el correo: falta la dirección pública del panel "
+                "(SENTINEL_ADMIN_ORIGIN debe ser una URL completa, por ejemplo https://panel.ejemplo.mx)."
+            )
+
+    def _link(self, path: str, token: str) -> str:
+        """Enlace absoluto para el correo."""
+        self.require_public_origin()
+        return f"{self._base}{path}?token={token}"
 
     async def enqueue_invitation(self, recipient: str, token: str) -> None:
-        link = f"{self._base}/admin/accept-invitation?token={token}"
+        link = self._link("/admin/accept-invitation", token)
         await self._outbox.enqueue(
             MailJob(
                 id=self._ids.new_uid(),
                 kind=MailKind.INVITATION.value,
                 recipient=recipient,
-                subject="Invitación a Sentinel RT&WS WITSML DataStore",
+                subject="Su invitación a Sentinel RT&WS WITSML DataStore",
                 body=(
                     "Hola,\n\n"
-                    "Le invitaron a acceder a Sentinel RT&WS WITSML DataStore.\n\n"
-                    "Para activar su acceso, cree su contraseña en este enlace:\n"
+                    "La invitamos a usar Sentinel RT&WS WITSML DataStore, el panel donde se "
+                    "administran los pozos y registros de WITSML.\n\n"
+                    "Para activar su acceso, abra este enlace y elija su nombre y su contraseña:\n"
                     f"{link}\n\n"
-                    "El enlace es de un solo uso y "
-                    f"vence en {_valid_for_text(INVITATION_VALID_FOR)}.\n\n"
-                    "Si no esperaba esta invitación, ignore este mensaje y no comparta el enlace."
+                    "El enlace solo sirve una vez y "
+                    f"vence en {_valid_for_text(INVITATION_VALID_FOR)}. "
+                    "Si ya venció, pida a quien lo invitó que le envíe uno nuevo.\n\n"
+                    "Si no esperaba esta invitación, puede ignorar este mensaje: sin el enlace "
+                    "nadie tendrá acceso a su cuenta. Le pedimos no compartirlo con nadie.\n\n"
+                    "Gracias,\n"
+                    "Equipo de Sentinel RT&WS WITSML DataStore"
                 ),
                 created_at=self._clock.now(),
             )
@@ -566,7 +584,7 @@ class MailService:
         return refreshed
 
     async def enqueue_recovery(self, recipient: str, token: str) -> None:
-        link = f"{self._base}/admin/reset-password?token={token}"
+        link = self._link("/admin/reset-password", token)
         await self._outbox.enqueue(
             MailJob(
                 id=self._ids.new_uid(),
