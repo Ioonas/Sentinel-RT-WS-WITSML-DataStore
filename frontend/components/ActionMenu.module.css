@@ -112,3 +112,10 @@
   margin: 4px 6px;
   background: var(--color-border);
 }
+
+/* Táctil: el disparador de acciones mide al menos 44 px de alto. */
+@media (pointer: coarse) {
+  .trigger {
+    min-height: 44px;
+  }
+}

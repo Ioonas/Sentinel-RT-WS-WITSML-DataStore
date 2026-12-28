@@ -525,3 +525,10 @@
 table.auditTable {
   table-layout: auto;
 }
+
+/* Táctil: la etiqueta de actualización automática es el área que se pulsa. */
+@media (pointer: coarse) {
+  .autoRefresh {
+    min-height: 44px;
+  }
+}

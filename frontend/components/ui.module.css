@@ -325,3 +325,16 @@ textarea.input {
     min-height: 28px;
   }
 }
+
+/* Táctil: el enlace de acciones del encabezado, el botón de contraseña y los controles de altura mínima. */
+@media (pointer: coarse) {
+  .actions a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .passwordToggle {
+    min-height: 44px;
+  }
+}

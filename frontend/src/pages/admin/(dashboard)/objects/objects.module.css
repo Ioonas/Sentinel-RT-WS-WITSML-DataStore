@@ -910,3 +910,21 @@ table.objectsTable td {
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+/* Táctil: botones de filtro, enlace principal y desplegable con al menos 44 px. */
+@media (pointer: coarse) {
+  .primaryLink {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .segmented button {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .disclosure {
+    min-height: 44px;
+  }
+}

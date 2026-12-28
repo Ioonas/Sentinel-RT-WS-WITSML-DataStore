@@ -699,3 +699,18 @@ table.fixedTable td {
   color: var(--color-warn-text);
   font-size: 0.82rem;
 }
+
+/* Táctil: enlaces de texto y selector segmentado con área de al menos 44 px. */
+@media (pointer: coarse) {
+  .textLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 var(--space-2);
+  }
+
+  .segmented button {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+}

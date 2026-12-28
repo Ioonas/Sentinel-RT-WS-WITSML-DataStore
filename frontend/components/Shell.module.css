@@ -268,3 +268,11 @@
     padding: var(--space-5) var(--space-4);
   }
 }
+
+/* Táctil: el botón Menú de la barra superior mide al menos 44 px. */
+@media (pointer: coarse) {
+  .menuButton,
+  .brand {
+    min-height: 44px;
+  }
+}
