@@ -1,0 +1,201 @@
+.anchor {
+  position: relative;
+  min-width: 0;
+}
+
+/* Espacio a la derecha para el botón del calendario, sin tapar lo escrito. */
+.withAction {
+  position: relative;
+  display: block;
+}
+
+.withAction input {
+  padding-right: 46px;
+}
+
+.calendarButton {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.calendarButton:hover,
+.calendarButton[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+.calendarButton:focus-visible,
+.navButton:focus-visible,
+.day:focus-visible,
+.timeInput:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: var(--space-3);
+  width: min(100%, 328px);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.month {
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.navButton {
+  height: 36px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.navButton:hover {
+  background: var(--color-surface-hover);
+}
+
+.weekdays,
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  justify-items: center;
+}
+
+.weekdays {
+  color: var(--color-text-faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.day {
+  width: 100%;
+  max-width: 40px;
+  aspect-ratio: 1;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.day:hover {
+  background: var(--color-surface-hover);
+}
+
+/* Hoy: una línea fina de acento bajo el número; no compite con la selección. */
+.today {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+.selected,
+.selected:hover {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+.empty {
+  display: block;
+  width: 100%;
+  max-width: 40px;
+  aspect-ratio: 1;
+}
+
+.time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.timeLabel {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin-right: auto;
+}
+
+.timeInput {
+  width: 56px;
+  height: 40px;
+  padding: 0 8px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.timeInput:disabled {
+  opacity: 0.5;
+}
+
+.timeHint {
+  flex-basis: 100%;
+  color: var(--color-text-faint);
+  font-size: 0.8rem;
+}
+
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .day {
+    min-height: 44px;
+    max-width: none;
+  }
+
+  .navButton,
+  .calendarButton {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .timeInput {
+    height: 44px;
+  }
+}

@@ -329,6 +329,8 @@ describe("pestañas: navegación con flechas", () => {
     await tabs.first().focus();
     const before = await page.evaluate(() => document.activeElement?.textContent?.trim());
     await page.keyboard.press("ArrowRight");
+    // El foco se mueve en el siguiente frame: se espera el cambio en lugar de leerlo de inmediato.
+    await page.waitForFunction((previous) => document.activeElement?.textContent?.trim() !== previous, before, { timeout: 3000 });
     const after = await page.evaluate(() => document.activeElement?.textContent?.trim());
     assert.notEqual(after, before, "la flecha derecha no cambió de pestaña");
     assert.equal(await page.getByRole("tab", { selected: true }).count(), 1);

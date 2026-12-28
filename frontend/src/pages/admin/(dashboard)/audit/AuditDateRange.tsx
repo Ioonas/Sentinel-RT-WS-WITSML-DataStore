@@ -1,5 +1,4 @@
-import { Field } from "@/components/ui";
-import { MaskedInput } from "@/components/MaskedInput";
+import { DateTimeField } from "@/components/DateTimePicker";
 import styles from "./audit.module.css";
 
 /** Valores en formato datetime-local ("aaaa-mm-ddThh:mm") en la hora del navegador. */
@@ -91,24 +90,20 @@ export function AuditDateRange({
         ))}
       </div>
       <div className={styles.rangeFields}>
-        <Field label="Desde (dd/mm/aaaa hh:mm)" htmlFor={`${idPrefix}-start`}>
-          <MaskedInput
-            id={`${idPrefix}-start`}
-            mask="datetime"
-            value={value.start}
-            onValueChange={(start) => onChange({ ...value, start })}
-            aria-invalid={problem ? true : undefined}
-          />
-        </Field>
-        <Field label="Hasta (dd/mm/aaaa hh:mm)" htmlFor={`${idPrefix}-end`}>
-          <MaskedInput
-            id={`${idPrefix}-end`}
-            mask="datetime"
-            value={value.end}
-            onValueChange={(end) => onChange({ ...value, end })}
-            aria-invalid={problem ? true : undefined}
-          />
-        </Field>
+        <DateTimeField
+          id={`${idPrefix}-start`}
+          label="Desde (dd/mm/aaaa hh:mm)"
+          value={value.start}
+          defaultTime="start"
+          onChange={(start) => onChange({ ...value, start })}
+        />
+        <DateTimeField
+          id={`${idPrefix}-end`}
+          label="Hasta (dd/mm/aaaa hh:mm)"
+          value={value.end}
+          defaultTime="end"
+          onChange={(end) => onChange({ ...value, end })}
+        />
       </div>
       {problem ? <p className={styles.rangeProblem} role="alert">{problem}</p> : null}
     </div>
