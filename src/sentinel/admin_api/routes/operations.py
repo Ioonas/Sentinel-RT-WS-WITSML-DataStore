@@ -20,18 +20,20 @@ from sentinel.admin_api.schemas import (
     MessageView,
     ObjectCreateRequest,
     ObjectDeleteRequest,
+    ObjectEditRequest,
     ObjectOverviewView,
     ObjectOwnerRequest,
     ObjectOwnerView,
     ObjectRefView,
+    ObjectScopedCreateRequest,
     ObjectView,
 )
 from sentinel.bootstrap.container import RequestServices
 from sentinel.identity_access.domain import AdminPermission
-from sentinel.shared.errors import ConflictError, ValidationError
+from sentinel.shared.errors import ConflictError, NotFoundError, ValidationError
 from sentinel.witsml_application.domain.codes import WmlsCode
 from sentinel.witsml_application.domain.errors import WitsmlError
-from sentinel.witsml_application.inventory import ObjectSummary
+from sentinel.witsml_application.inventory import SENSITIVE_FIELDS, ObjectSummary
 
 # Tipos que el panel administra; ``objectType=all`` busca en todos ellos.
 PANEL_OBJECT_TYPES = ("well", "wellbore", "log", "mudLog", "trajectory")
@@ -269,9 +271,7 @@ async def create_well(
 ) -> ObjectView:
     if payload.uid_well:
         raise ValidationError("Un pozo no admite uid_well; use el alta de pozo lateral.")
-    return await _create_object(
-        services, auth, request, object_type="well", payload=payload
-    )
+    return await _create_object(services, auth, request, object_type="well", payload=payload)
 
 
 @router.post("/objects/wellbore", response_model=ObjectView, status_code=201)
@@ -285,9 +285,7 @@ async def create_wellbore(
 ) -> ObjectView:
     if not payload.uid_well:
         raise ValidationError("Indique el uid del pozo al que pertenece el pozo lateral.")
-    return await _create_object(
-        services, auth, request, object_type="wellbore", payload=payload
-    )
+    return await _create_object(services, auth, request, object_type="wellbore", payload=payload)
 
 
 @router.get("/objects/{object_type}/{uid}", response_model=ObjectView)
@@ -373,6 +371,116 @@ async def get_object_dependencies(
     )
 
 
+@router.post("/objects/{object_type}/scoped", response_model=ObjectView, status_code=201)
+async def create_scoped_object(
+    object_type: str,
+    payload: ObjectScopedCreateRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_permission(AdminPermission.OBJECTS_CREATE_SCOPED)),
+    __: AuthContext = Depends(require_csrf),
+    services: RequestServices = Depends(get_services),
+) -> ObjectView:
+    """Alta por la cuenta vinculada: el objeto queda a nombre de su cuenta de servicio."""
+    if object_type not in ("well", "wellbore"):
+        raise ValidationError("El alta desde el panel solo aplica a pozos y pozos laterales.")
+    account_id = auth.principal.owner_id
+    if not account_id:
+        raise ConflictError("La persona no está vinculada a una cuenta de servicio.")
+    readable = auth.principal.readable_wells
+    if object_type == "wellbore":
+        # El pozo lateral solo puede colgar de un pozo que ya está en el alcance.
+        if (
+            payload.uid_well is None
+            or readable is None
+            or payload.uid_well.lower() not in {well.lower() for well in readable}
+        ):
+            raise NotFoundError("Pozo no encontrado.")
+    elif payload.uid_well:
+        raise ValidationError("Un pozo no admite uid_well; use el alta de pozo lateral.")
+    services.repos.bind_owner(account_id)
+    try:
+        uid = await services.witsml.create_object_as_admin(
+            object_type,
+            uid=payload.uid,
+            uid_well=payload.uid_well,
+            name=payload.name,
+            details=payload.details,
+        )
+    except WitsmlError as exc:
+        if exc.wmls_code == int(WmlsCode.DUPLICATE_OBJECT):
+            raise ConflictError("Ya existe un objeto con ese uid.") from exc
+        raise ValidationError(str(exc)) from exc
+    if object_type == "well":
+        # Igual que WMLS: el pozo que crea la cuenta entra en su alcance.
+        await services.identities.add_well_to_scope(account_id, uid)
+    await audit(
+        services,
+        auth,
+        action="object.created",
+        correlation=correlation_id(request),
+        object_type=object_type,
+        object_uid=uid,
+        details={
+            "uid_well": payload.uid_well,
+            "name": payload.name,
+            "owner_id": account_id,
+            "reason": payload.reason,
+            "fields": sorted(payload.details),
+        },
+    )
+    item = await services.inventory.get(
+        object_type,
+        uid,
+        uid_well=payload.uid_well,
+        uid_wellbore=None,
+    )
+    return _object_view(item)
+
+
+@router.patch("/objects/{object_type}/{uid}", response_model=ObjectView)
+async def edit_object(
+    object_type: str,
+    uid: str,
+    payload: ObjectEditRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_permission(AdminPermission.OBJECTS_EDIT_SCOPED)),
+    __: AuthContext = Depends(require_csrf),
+    services: RequestServices = Depends(get_services),
+    uid_well: str | None = None,
+    uid_wellbore: str | None = None,
+    owner: str | None = OwnerQuery,
+) -> ObjectView:
+    sensitive = bool(set(payload.changes) & SENSITIVE_FIELDS)
+    if sensitive:
+        require_recent_auth(request, auth)
+    now = request.app.state.container.clock.now()
+    item = await services.inventory.update_fields(
+        object_type,
+        uid,
+        payload.changes,
+        changed_at=now,
+        uid_well=uid_well,
+        uid_wellbore=uid_wellbore,
+        principal=auth.principal,
+        actor=auth.principal.name,
+    )
+    await audit(
+        services,
+        auth,
+        action="object.updated",
+        correlation=correlation_id(request),
+        object_type=object_type,
+        object_uid=uid,
+        details={
+            "fields": sorted(payload.changes),
+            "sensitive": sensitive,
+            "reason": payload.reason,
+            "owner_id": owner,
+        },
+    )
+    return _object_view(item)
+
+
 @router.post("/objects/{object_type}/{uid}/delete", response_model=MessageView)
 async def delete_object(
     object_type: str,
@@ -388,9 +496,7 @@ async def delete_object(
     owner: str | None = OwnerQuery,
 ) -> MessageView:
     if payload.confirmation.strip() != uid:
-        raise ValidationError(
-            "La confirmación debe coincidir exactamente con el uid del objeto."
-        )
+        raise ValidationError("La confirmación debe coincidir exactamente con el uid del objeto.")
     await _bind_target(services, auth, object_type, uid, uid_well, uid_wellbore, owner)
     await services.inventory.delete(
         object_type,
@@ -433,6 +539,4 @@ async def health_dependencies(
     services: RequestServices = Depends(get_services),
 ) -> DependencyHealthView:
     dependencies = await services.health.dependencies()
-    return DependencyHealthView(
-        status=await services.health.overall(), dependencies=dependencies
-    )
+    return DependencyHealthView(status=await services.health.overall(), dependencies=dependencies)

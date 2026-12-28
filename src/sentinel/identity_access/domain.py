@@ -30,6 +30,10 @@ class AdminPermission(StrEnum):
     OBJECTS_READ = "admin.objects.read"
     OBJECTS_WRITE = "admin.objects.write"
     OBJECTS_DELETE = "admin.objects.delete"
+    # Edición de campos de pozos y pozos laterales dentro del alcance de la cuenta vinculada.
+    OBJECTS_EDIT_SCOPED = "admin.objects.edit_scoped"
+    # Alta de pozos y pozos laterales por la cuenta vinculada; el dueño es su cuenta.
+    OBJECTS_CREATE_SCOPED = "admin.objects.create_scoped"
     HEALTH_READ = "admin.health.read"
     ROLES_READ = "admin.roles.read"
 
@@ -54,23 +58,39 @@ ALL_ADMIN_PERMISSIONS: frozenset[str] = frozenset(p.value for p in AdminPermissi
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     HumanRole.SUPERADMIN.value: ALL_ADMIN_PERMISSIONS,
     HumanRole.AUDITOR.value: frozenset(
-        {AdminPermission.AUDIT_READ.value, AdminPermission.OBJECTS_READ.value,
-         AdminPermission.ROLES_READ.value}
+        {
+            AdminPermission.AUDIT_READ.value,
+            AdminPermission.OBJECTS_READ.value,
+            AdminPermission.ROLES_READ.value,
+        }
     ),
     HumanRole.OPERATOR.value: frozenset(
-        {AdminPermission.OBJECTS_READ.value, AdminPermission.HEALTH_READ.value,
-         AdminPermission.ROLES_READ.value}
+        {
+            AdminPermission.OBJECTS_READ.value,
+            AdminPermission.HEALTH_READ.value,
+            AdminPermission.ROLES_READ.value,
+        }
     ),
     HumanRole.SECURITY_ADMIN.value: frozenset(
-        {AdminPermission.IDENTITY_WRITE.value, AdminPermission.ROLES_READ.value,
-         AdminPermission.AUDIT_READ.value, AdminPermission.HEALTH_READ.value}
+        {
+            AdminPermission.IDENTITY_WRITE.value,
+            AdminPermission.ROLES_READ.value,
+            AdminPermission.AUDIT_READ.value,
+            AdminPermission.HEALTH_READ.value,
+        }
     ),
     # El rol administrador solo recibe los permisos que un superadministrador le
     # delegue explícitamente (columna permissions del usuario).
     HumanRole.ADMIN.value: frozenset(),
     # Persona vinculada a una cuenta de servicio: solo lee objetos, y solo los del alcance
     # de esa cuenta (ver AdminUserRecord / IdentityService.human_principal).
-    HumanRole.LINKED_READER.value: frozenset({AdminPermission.OBJECTS_READ.value}),
+    HumanRole.LINKED_READER.value: frozenset(
+        {
+            AdminPermission.OBJECTS_READ.value,
+            AdminPermission.OBJECTS_EDIT_SCOPED.value,
+            AdminPermission.OBJECTS_CREATE_SCOPED.value,
+        }
+    ),
 }
 
 SUPPORTED_WITSML_OBJECTS: tuple[str, ...] = (
@@ -146,9 +166,7 @@ class Principal:
         value = permission.value if isinstance(permission, AdminPermission) else permission
         return value in self.permissions
 
-    def allows_witsml(
-        self, action: WitsmlAction, object_type: str, uid_well: str | None
-    ) -> bool:
+    def allows_witsml(self, action: WitsmlAction, object_type: str, uid_well: str | None) -> bool:
         if self.is_superadmin or self.is_system:
             return True
         if uid_well is None:
@@ -212,9 +230,7 @@ class Principal:
             # Se devuelve la escritura del alcance; la comparación ignora mayúsculas.
             scope = {_uid_key(well): well for well in self.well_scope}
             scoped = {
-                _uid_key(grant.uid_well)
-                for grant in self.grants
-                if grant.uid_well is not None
+                _uid_key(grant.uid_well) for grant in self.grants if grant.uid_well is not None
             }
             keys = scoped & scope.keys() if scoped else scope.keys()
             return frozenset(scope[key] for key in keys)

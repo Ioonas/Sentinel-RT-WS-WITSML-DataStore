@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 
 from sentinel.identity_access.domain import Principal
-from sentinel.shared.errors import ConflictError, NotFoundError
+from sentinel.shared.errors import ConflictError, NotFoundError, ValidationError
 from sentinel.witsml_application.domain.models import (
     ChangeLogRecord,
     LogRecord,
@@ -27,7 +27,7 @@ from sentinel.witsml_application.ports import (
 )
 from sentinel.xml_schema import documents as xd
 from sentinel.xml_schema.objects import SUPPORTED_TYPES, spec_for
-from sentinel.xml_schema.parser import parse_xml
+from sentinel.xml_schema.parser import parse_xml, serialize
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,13 @@ _WELL_XML_FACTS = ("timeZone", "state", "operatorDiv", "dTimSpud")
 _WELLBORE_XML_FACTS = ("number", "typeWellbore", "shape", "isActive", "dTimKickoff")
 OVERVIEW_CHILDREN_LIMIT = 500
 OVERVIEW_CURVES_LIMIT = 200
+
+
+# Campos que la cuenta vinculada puede cambiar. Los descriptivos no piden reautenticación;
+# los sensibles sí. Todo cambio pide motivo y queda en la auditoría.
+DESCRIPTIVE_FIELDS: frozenset[str] = frozenset({"name", "description"})
+SENSITIVE_FIELDS: frozenset[str] = frozenset({"field", "country", "operator", "timeZone"})
+EDITABLE_FIELDS: frozenset[str] = DESCRIPTIVE_FIELDS | SENSITIVE_FIELDS
 
 
 class InventoryService:
@@ -252,9 +259,7 @@ class InventoryService:
         if object_type == "wellbore":
             result = [
                 f"log:{child.uid}"
-                for child in await self._logs.list(
-                    ListFilter(uid_well=uid_well, uid_wellbore=uid)
-                )
+                for child in await self._logs.list(ListFilter(uid_well=uid_well, uid_wellbore=uid))
             ]
             result += [
                 f"trajectory:{child.uid}"
@@ -317,6 +322,68 @@ class InventoryService:
                 owner_id=record.owner_id,
             )
         )
+
+    async def update_fields(
+        self,
+        object_type: str,
+        uid: str,
+        changes: dict[str, str],
+        *,
+        changed_at: datetime,
+        uid_well: str | None = None,
+        uid_wellbore: str | None = None,
+        principal: Principal | None = None,
+        actor: str = "admin",
+    ) -> ObjectSummary:
+        """Cambia campos de un pozo o pozo lateral dentro del alcance del principal.
+
+        Solo se aceptan los campos de EDITABLE_FIELDS y deben existir en el objeto:
+        la edición no agrega elementos nuevos, así el XML sigue su orden y su esquema.
+        """
+        if object_type not in ("well", "wellbore"):
+            raise ValidationError(
+                "La edición desde el panel solo aplica a pozos y pozos laterales."
+            )
+        unknown = sorted(set(changes) - EDITABLE_FIELDS)
+        if unknown:
+            raise ValidationError("Campo no editable: " + ", ".join(unknown) + ".")
+        record = await self._get(object_type, uid, uid_well, uid_wellbore)
+        if record is None or not await self._visible(principal, object_type, record):
+            raise NotFoundError("Objeto no encontrado.")
+        element = parse_xml(record.xml)
+        xd.ensure_namespace(element)
+        for field, value in changes.items():
+            if xd.child(element, field) is None:
+                raise ValidationError(f"El objeto no tiene el campo {field}.")
+            xd.set_child_text(element, field, value)
+        fields = (
+            xd.parse_well_fields(element)
+            if object_type == "well"
+            else xd.parse_wellbore_fields(element)
+        )
+        updated = replace(
+            record,
+            xml=serialize(element),
+            name=xd.text_of(element, "name"),
+            fields=fields,
+            changed_at=changed_at,
+        )
+        await self._repository(object_type).update(updated)
+        await self._change_log.add(
+            ChangeLogRecord(
+                uid=uid,
+                object_type=object_type,
+                change_type="update",
+                change_date=changed_at,
+                uid_well=updated.uid_well,
+                uid_wellbore=updated.uid_wellbore,
+                name_object=updated.name,
+                name_well=xd.text_of(element, "nameWell"),
+                name_wellbore=xd.text_of(element, "nameWellbore"),
+                owner_id=updated.owner_id,
+            )
+        )
+        return self._summary(object_type, updated)
 
     async def assign_owner(
         self,

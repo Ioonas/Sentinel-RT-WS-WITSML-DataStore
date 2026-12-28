@@ -404,6 +404,23 @@ class ObjectCreateRequest(StrictModel):
         return value
 
 
+class ObjectScopedCreateRequest(StrictModel):
+    # La cuenta vinculada es dueña del objeto: el dueño no viaja en la petición.
+    uid: str | None = Field(default=None, min_length=1, max_length=64)
+    uid_well: str | None = Field(default=None, min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    details: dict[str, str] = Field(default_factory=dict, max_length=12)
+    reason: str = Field(min_length=5, max_length=500)
+
+    @field_validator("details")
+    @classmethod
+    def _details_are_short(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, item in value.items():
+            if len(key) > 32 or len(item) > 64:
+                raise ValueError("Cada dato opcional admite hasta 64 caracteres.")
+        return value
+
+
 class ObjectRefView(BaseModel):
     uid: str
     name: str | None
@@ -439,6 +456,12 @@ class ObjectOwnerRequest(StrictModel):
     owner_id: str = Field(min_length=1, max_length=64)
     # Cuenta dueña actual ("none" si no tiene). Distingue objetos con el mismo uid.
     current_owner: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class ObjectEditRequest(StrictModel):
+    # Todo cambio pide motivo; los campos sensibles además piden reautenticación reciente.
+    changes: dict[str, str] = Field(min_length=1, max_length=8)
+    reason: str = Field(min_length=5, max_length=500)
 
 
 class ObjectDeleteRequest(StrictModel):
