@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router";
 import { Alert, Button, Card, Field, Input, PageHeader, Spinner, StatusBadge } from "@/components/ui";
+import { sanitizePhone } from "@/lib/masks";
 import { QueryEmptyRow, Section } from "@/components/dashboard";
 import {
   ApiError,
@@ -391,11 +392,13 @@ export default function ServerConfigurationPage() {
                       <Field label="Teléfono de contacto" htmlFor="contact-phone">
                         <Input
                           id="contact-phone"
+                          type="tel"
                           required
                           minLength={6}
                           maxLength={32}
+                          autoComplete="tel"
                           value={phone}
-                          onChange={(event) => setPhone(event.target.value)}
+                          onChange={(event) => setPhone(sanitizePhone(event.target.value))}
                         />
                       </Field>
                       <Notice feedback={contactFeedback} />

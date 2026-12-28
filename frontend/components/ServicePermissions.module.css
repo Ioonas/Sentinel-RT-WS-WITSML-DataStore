@@ -109,3 +109,25 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Celda entera como área de toque: al menos 44 px de alto y de ancho. */
+.matrixTd {
+  padding: 0 !important;
+}
+
+.matrixCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  width: 100%;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .matrixCell input {
+    width: 22px;
+    height: 22px;
+  }
+}

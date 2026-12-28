@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { ModalDialog } from "@/components/Dialog";
 import dialogStyles from "@/components/Dialog.module.css";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, Select } from "@/components/ui";
+import { ProgressBar } from "@/components/Progress";
 import type { AuditActorView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import { objectTypeLabel } from "@/lib/labels";
 import { CHANNEL_LABELS, IDENTITY_KINDS, actionDisplay, actorMatchesKind } from "./auditLabels";
+import { AuditDateRange, rangeProblem } from "./AuditDateRange";
 import styles from "./audit.module.css";
 
 type ExportFormat = "csv" | "json";
@@ -59,6 +61,56 @@ function filenameFrom(header: string | null, fallback: string): string {
   return match ? match[1] : fallback;
 }
 
+/** Avance de la exportación: el servidor la prepara y después se descarga el archivo. */
+type Phase =
+  | { kind: "idle" }
+  | { kind: "preparing" }
+  | { kind: "downloading"; loaded: number; total: number | null };
+
+type ExportResponse = { status: number; blob: Blob; headers: Headers };
+
+/**
+ * Pide la exportación con XMLHttpRequest para poder leer el avance de la descarga.
+ * `fetch` no informa del progreso; XHR sí, cuando el servidor indica el tamaño.
+ */
+function requestExport(url: string, onPhase: (phase: Phase) => void): Promise<ExportResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", url);
+    xhr.responseType = "blob";
+    xhr.withCredentials = true;
+    let receiving = false;
+    xhr.onreadystatechange = () => {
+      // HEADERS_RECEIVED: el servidor ya preparó el archivo y empieza a enviarlo.
+      if (xhr.readyState >= 2 && !receiving) {
+        receiving = true;
+        onPhase({ kind: "downloading", loaded: 0, total: null });
+      }
+    };
+    xhr.onprogress = (event) => {
+      onPhase({ kind: "downloading", loaded: event.loaded, total: event.lengthComputable ? event.total : null });
+    };
+    xhr.onload = () => {
+      const headers = new Headers();
+      const disposition = xhr.getResponseHeader("content-disposition");
+      if (disposition) headers.set("content-disposition", disposition);
+      for (const name of ["x-audit-events", "x-audit-truncated"]) {
+        const value = xhr.getResponseHeader(name);
+        if (value) headers.set(name, value);
+      }
+      resolve({ status: xhr.status, blob: xhr.response as Blob, headers });
+    };
+    xhr.onerror = () => reject(new Error("Se perdió la conexión durante la exportación. Intente de nuevo."));
+    xhr.onabort = () => reject(new Error("La exportación se canceló."));
+    onPhase({ kind: "preparing" });
+    xhr.send();
+  });
+}
+
+function formatKb(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function AuditExportDialog({
   defaults,
   onClose,
@@ -69,18 +121,19 @@ export function AuditExportDialog({
   const actors = useApiQuery<AuditActorView[]>("/audit-events/actors");
   const [kind, setKind] = useState(defaults.identity_kind);
   const [actor, setActor] = useState(defaults.actor);
-  const [start, setStart] = useState(defaults.start);
-  const [end, setEnd] = useState(defaults.end);
+  const [range, setRange] = useState({ start: defaults.start, end: defaults.end });
   const [result, setResult] = useState(defaults.result);
   const [format, setFormat] = useState<ExportFormat>("csv");
   const viewFilters = viewFilterText(defaults);
   const [keepViewFilters, setKeepViewFilters] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ text: string; truncated: boolean } | null>(null);
 
   const knownActor = actors.data?.some((item) => item.actor_name === actor) ?? false;
   const actorOptions = (actors.data ?? []).filter((item) => actorMatchesKind(item.channels, kind));
+  const invalidRange = rangeProblem(range);
 
   function changeKind(next: string) {
     setKind(next);
@@ -90,14 +143,16 @@ export function AuditExportDialog({
 
   async function download(event: FormEvent) {
     event.preventDefault();
+    if (invalidRange) return;
     setBusy(true);
     setError(null);
     setDone(null);
+    setPhase({ kind: "preparing" });
     const params = new URLSearchParams({ format });
     if (kind) params.set("identity_kind", kind);
     if (actor.trim()) params.set("actor", actor.trim());
-    const startIso = localInputToIso(start);
-    const endIso = localInputToIso(end);
+    const startIso = localInputToIso(range.start);
+    const endIso = localInputToIso(range.end);
     if (startIso) params.set("start", startIso);
     if (endIso) params.set("end", endIso);
     if (result) params.set("result", result);
@@ -110,26 +165,21 @@ export function AuditExportDialog({
     params.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
     params.set("utc_offset", String(-new Date().getTimezoneOffset()));
     try {
-      const response = await fetch(`/admin-api/v1/audit-events/export?${params.toString()}`, {
-        credentials: "include",
-        cache: "no-store",
-      });
+      const response = await requestExport(`/admin-api/v1/audit-events/export?${params.toString()}`, setPhase);
       if (response.status === 401) {
         window.location.href = "/admin/session-end";
         return;
       }
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { message?: string };
+      if (response.status < 200 || response.status >= 300) {
+        const body = (await response.blob.text().then((text) => JSON.parse(text) as { message?: string }).catch(() => ({}))) as {
+          message?: string;
+        };
         throw new Error(body.message ?? `Error HTTP ${response.status}`);
       }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(response.blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = filenameFrom(
-        response.headers.get("content-disposition"),
-        `auditoria.${format}`,
-      );
+      anchor.download = filenameFrom(response.headers.get("content-disposition"), `auditoria.${format}`);
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -146,7 +196,33 @@ export function AuditExportDialog({
       setError(caught instanceof Error ? caught.message : "No se pudo exportar la auditoría.");
     } finally {
       setBusy(false);
+      setPhase({ kind: "idle" });
     }
+  }
+
+  function progressView() {
+    if (phase.kind === "preparing") {
+      return (
+        <ProgressBar
+          label="Preparando el archivo en el servidor"
+          detail="Reunimos los eventos que coinciden. Un periodo amplio tarda más."
+        />
+      );
+    }
+    if (phase.kind === "downloading") {
+      if (phase.total) {
+        const percent = (phase.loaded / phase.total) * 100;
+        return (
+          <ProgressBar
+            value={percent}
+            label="Descargando el archivo"
+            detail={`${formatKb(phase.loaded)} de ${formatKb(phase.total)}`}
+          />
+        );
+      }
+      return <ProgressBar label="Descargando el archivo" detail={`${formatKb(phase.loaded)} recibidos`} />;
+    }
+    return null;
   }
 
   return (
@@ -207,14 +283,7 @@ export function AuditExportDialog({
         </Field>
         {actors.error ? <Alert>{actors.error.message}</Alert> : null}
 
-        <div className={styles.dialogRow}>
-          <Field label="Desde" htmlFor="export-start">
-            <Input id="export-start" type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)} />
-          </Field>
-          <Field label="Hasta" htmlFor="export-end">
-            <Input id="export-end" type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} />
-          </Field>
-        </div>
+        <AuditDateRange idPrefix="export" value={range} onChange={setRange} />
 
         {viewFilters.length > 0 ? (
           <label className={styles.exportScope}>
@@ -248,6 +317,7 @@ export function AuditExportDialog({
           ))}
         </fieldset>
 
+        {busy ? <div aria-live="polite">{progressView()}</div> : null}
         {error ? <Alert>{error}</Alert> : null}
         {done ? <Alert tone={done.truncated ? "warn" : "ok"}>{done.text}</Alert> : null}
 
@@ -255,8 +325,8 @@ export function AuditExportDialog({
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cerrar
           </Button>
-          <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? "Preparando archivo…" : "Descargar"}
+          <Button type="submit" variant="primary" disabled={busy || Boolean(invalidRange)}>
+            {busy ? "Exportando…" : "Descargar"}
           </Button>
         </div>
       </form>

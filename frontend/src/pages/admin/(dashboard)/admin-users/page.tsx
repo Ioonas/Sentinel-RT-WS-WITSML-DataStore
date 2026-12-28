@@ -5,6 +5,8 @@ import { Alert, Button, Field, Input, PageHeader, Select, Spinner, StatusBadge }
 import { PermissionChecks, QueryEmptyRow } from "@/components/dashboard";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ModalDialog } from "@/components/Dialog";
+import { Skeleton } from "@/components/Progress";
+import { FormGuide } from "@/components/FormGuide";
 import dialogStyles from "@/components/Dialog.module.css";
 import { HUMAN_ROLES as ROLE_CATALOG, roleDescription } from "@/lib/labels";
 import {
@@ -398,7 +400,7 @@ export default function AdminUsersPage() {
             </Button>
           </div>
           {users.loading && !users.data ? (
-            <Spinner />
+            <Skeleton rows={3} label="Cargando personas" />
           ) : (
             <div className={styles.tableWrap}>
               <table className={[styles.table, views.fixedTable].join(" ")}>
@@ -571,6 +573,29 @@ export default function AdminUsersPage() {
             Le llegará un correo con un enlace para elegir su nombre y su contraseña. El enlace vence solo y sirve una
             vez. ¿Es un programa y no una persona? Créelo en <Link href="/admin/service-accounts">Cuentas de servicio</Link>.
           </p>
+          <FormGuide
+            title="Antes de enviar la invitación"
+            steps={[
+              {
+                id: "email",
+                label: "Correo de la persona",
+                done: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser,
+                hint: existingUser
+                  ? `${existingUser.display_name} ya tiene cuenta con este correo.`
+                  : "Ahí le llegará el enlace para elegir su contraseña.",
+              },
+              ...(inviteRole === "administrador"
+                ? [
+                    {
+                      id: "delegation",
+                      label: "Permisos que se le delegan",
+                      done: !missingDelegation,
+                      hint: "Un administrador necesita al menos uno.",
+                    },
+                  ]
+                : []),
+            ]}
+          />
           {inviteError ? <Alert>{inviteError}</Alert> : null}
           <form className={dialogStyles.form} onSubmit={invite}>
             <Field label="Correo" htmlFor="invite-email">
@@ -579,7 +604,7 @@ export default function AdminUsersPage() {
                 type="email"
                 required
                 data-initial-focus
-                autoComplete="off"
+                autoComplete="email"
                 placeholder="nombre@empresa.com"
                 aria-invalid={Boolean(existingUser) || undefined}
                 aria-describedby={existingUser || pendingForEmail ? "invite-email-note" : undefined}

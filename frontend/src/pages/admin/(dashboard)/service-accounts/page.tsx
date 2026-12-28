@@ -27,6 +27,8 @@ import {
 } from "@/components/ServicePermissions";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Skeleton } from "@/components/Progress";
+import { FormGuide } from "@/components/FormGuide";
 import { ModalDialog } from "@/components/Dialog";
 import { DeleteServiceAccountDialog } from "./DeleteServiceAccountDialog";
 import { useReauth } from "@/components/Reauth";
@@ -816,7 +818,7 @@ export default function ServiceAccountsPage() {
             </div>
           </div>
           {loading && !data ? (
-            <Spinner />
+            <Skeleton rows={3} label="Cargando cuentas de servicio" />
           ) : (
             <div className={styles.tableWrap}>
               <table className={[styles.table, views.fixedTable].join(" ")}>
@@ -960,6 +962,23 @@ export default function ServiceAccountsPage() {
           <p className={dialogStyles.text}>
             Un programa usa esta cuenta para conectarse a la API WITSML. Al crearla verá su credencial una sola vez.
           </p>
+          <FormGuide
+            title="Antes de crear la cuenta"
+            steps={[
+              {
+                id: "name",
+                label: "Nombre de la cuenta",
+                done: Boolean(trimmedName) && !nameProblem,
+                hint: trimmedName && nameProblem ? nameProblem : "Es el usuario con el que el programa entra a WITSML.",
+              },
+              {
+                id: "permissions",
+                label: "Al menos un permiso",
+                done: !isEmpty(matrix),
+                hint: "Elija qué puede leer, escribir o borrar el programa.",
+              },
+            ]}
+          />
           {formError ? <Alert>{formError}</Alert> : null}
           <form className={styles.form} onSubmit={create}>
             <Field

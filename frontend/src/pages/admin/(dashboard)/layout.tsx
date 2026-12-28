@@ -3,14 +3,14 @@ import { Outlet } from "react-router";
 import { ReauthProvider } from "@/components/Reauth";
 import { SessionGate } from "@/components/SessionGate";
 import { Shell } from "@/components/Shell";
-import { Spinner } from "@/components/ui";
+import { PageSkeleton } from "@/components/Progress";
 
 export default function DashboardLayout() {
   return (
     <SessionGate>
       <ReauthProvider>
         <Shell>
-          <Suspense fallback={<Spinner />}>
+          <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
         </Shell>

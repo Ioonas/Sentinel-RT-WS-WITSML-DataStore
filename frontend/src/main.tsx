@@ -8,6 +8,7 @@ import "./pages/globals.css";
 import DashboardLayout from "./pages/admin/(dashboard)/layout";
 import { Link } from "@/components/navigation";
 import { Card, EmptyState, PageHeader, Spinner } from "@/components/ui";
+import { PageSkeleton } from "@/components/Progress";
 
 const LoginPage = lazy(() => import("./pages/admin/login/page"));
 const RecoverPage = lazy(() => import("./pages/admin/recover/page"));
@@ -43,7 +44,7 @@ function NotFound() {
 
 function App() {
   return (
-    <Suspense fallback={<Spinner />}>
+    <Suspense fallback={<PageSkeleton />}>
       <Routes>
         <Route path="/" element={<Navigate to="/admin/overview" replace />} />
         <Route path="/admin" element={<Navigate to="/admin/overview" replace />} />

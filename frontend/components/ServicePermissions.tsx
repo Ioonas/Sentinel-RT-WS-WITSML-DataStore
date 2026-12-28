@@ -180,13 +180,16 @@ export function ServicePermissions({
               <tr key={type}>
                 <th scope="row">{capitalize(objectTypeLabel(type))}</th>
                 {ACTIONS.map((action) => (
-                  <td key={action}>
-                    <input
-                      type="checkbox"
-                      aria-label={`${capitalize(action === "read" ? "leer" : action === "write" ? "escribir" : "borrar")} ${objectTypeLabel(type)}`}
-                      checked={matrix[type]?.has(action) ?? false}
-                      onChange={(event) => toggle(type, action, event.target.checked)}
-                    />
+                  <td key={action} className={styles.matrixTd}>
+                    {/* La etiqueta ocupa toda la celda: tocar cerca de la casilla también la marca. */}
+                    <label className={styles.matrixCell}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${capitalize(action === "read" ? "leer" : action === "write" ? "escribir" : "borrar")} ${objectTypeLabel(type)}`}
+                        checked={matrix[type]?.has(action) ?? false}
+                        onChange={(event) => toggle(type, action, event.target.checked)}
+                      />
+                    </label>
                   </td>
                 ))}
               </tr>

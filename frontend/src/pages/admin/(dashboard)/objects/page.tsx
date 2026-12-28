@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
+import views from "../views.module.css";
 import { AssignOwnerDialog, DeleteObjectDialog } from "./ObjectDialogs";
 import { ObjectDrawer } from "./ObjectDrawer";
 import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, sameObject, typeLabel, type ObjectTarget } from "./objectLabels";
@@ -443,7 +444,7 @@ export default function ObjectsPage() {
         </div>
 
         <div className={styles.tableWrap}>
-          <table className={[styles.table, css.objectsTable, showPlace ? "" : css.compactTable].join(" ")}>
+          <table className={[styles.table, views.fixedTable, css.objectsTable, showPlace ? "" : css.compactTable].join(" ")}>
             <colgroup>
               <col className={css.colObject} />
               {showPlace ? <col className={css.colPlace} /> : null}
@@ -485,7 +486,7 @@ export default function ObjectsPage() {
                         open(item);
                       }}
                     >
-                      <td>
+                      <td data-label="Objeto">
                         <button
                           type="button"
                           className={css.rowTitle}
@@ -502,7 +503,7 @@ export default function ObjectsPage() {
                         </div>
                       </td>
                       {showPlace ? (
-                        <td>
+                        <td data-label="Ubicación">
                           {wellLabel ? (
                             <div className={css.place}>
                               <span title={item.uid_well ?? undefined}>{wellLabel}</span>
@@ -517,15 +518,15 @@ export default function ObjectsPage() {
                           )}
                         </td>
                       ) : null}
-                      <td className={css.ellipsis} title={ownerName(item.owner_id)}>
+                      <td className={css.ellipsis} title={ownerName(item.owner_id)} data-label="Cuenta dueña">
                         {item.owner_id ? ownerName(item.owner_id) : <span className={css.warnText}>Sin asignar</span>}
                       </td>
                       {showChanged ? (
-                        <td className={css.ellipsis} title={formatDateTime(item.changed_at)}>
+                        <td className={css.ellipsis} title={formatDateTime(item.changed_at)} data-label="Último cambio">
                           <span className={css.changed}>{relativeTime(item.changed_at)}</span>
                         </td>
                       ) : null}
-                      <td className={css.actionsCell}>
+                      <td className={[css.actionsCell, views.actionsCell].join(" ")}>
                         <ActionMenu label="Acciones" subject={item.name || item.uid} items={menuItems(item)} />
                       </td>
                     </tr>

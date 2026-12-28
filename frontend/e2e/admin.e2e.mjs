@@ -300,7 +300,8 @@ describe("criterio 5: teclado, foco visible y diálogos (ui-spec §9)", () => {
     const save = page.getByRole("button", { name: "Guardar cambios", exact: true });
     await save.click();
 
-    const dialog = page.getByRole("dialog");
+    // Hay dos diálogos abiertos (edición y reautenticación): se localiza el de reautenticación por su nombre.
+    const dialog = page.getByRole("dialog", { name: "Confirme su contraseña" });
     await dialog.waitFor();
     assert.equal(await dialog.getAttribute("aria-modal"), "true");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "reauth-password");
@@ -315,6 +316,22 @@ describe("criterio 5: teclado, foco visible y diálogos (ui-spec §9)", () => {
     await dialog.waitFor({ state: "detached" });
     // El foco se devuelve de forma asíncrona mientras el botón termina de habilitarse.
     await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Guardar cambios", null, { timeout: 5000 });
+    await context.close();
+  });
+});
+
+describe("pestañas: navegación con flechas", () => {
+  test("las flechas mueven la selección entre pestañas y Tab entra una sola vez al grupo", async () => {
+    const { context, page } = await loggedInContext();
+    await page.goto("/admin/server-configuration");
+    await page.waitForLoadState("networkidle");
+    const tabs = page.getByRole("tab");
+    await tabs.first().focus();
+    const before = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    await page.keyboard.press("ArrowRight");
+    const after = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    assert.notEqual(after, before, "la flecha derecha no cambió de pestaña");
+    assert.equal(await page.getByRole("tab", { selected: true }).count(), 1);
     await context.close();
   });
 });
@@ -382,6 +399,8 @@ describe("criterio 5: teclado en todas las vistas privadas", () => {
       if (el.disabled || el.closest("[aria-hidden='true']")) return false;
       // En un grupo de radios, Tab llega solo al marcado; los demás se recorren con flechas.
       if (el.type === "radio" && !el.checked) return false;
+      // Las pestañas siguen el patrón WAI-ARIA: Tab llega a la seleccionada y las flechas mueven entre ellas.
+      if (el.getAttribute("role") === "tab" && el.getAttribute("aria-selected") !== "true") return false;
       const rect = el.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== "hidden";
     });

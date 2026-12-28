@@ -374,3 +374,154 @@
 .exportScope input {
   margin-top: 0.2em;
 }
+
+/* ---------- Selector de periodo ---------- */
+
+.dateRange {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.preset {
+  padding: 6px 12px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+
+.preset:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
+}
+
+.preset:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.rangeFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.rangeProblem {
+  font-size: 0.84rem;
+  color: var(--color-warn-text);
+}
+
+@media (max-width: 560px) {
+  .rangeFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .preset {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+}
+
+/* ---------- Paginación ---------- */
+
+.pager {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.pagerNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pageSize {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.86rem;
+  color: var(--color-text-muted);
+}
+
+.pageSize select {
+  width: auto;
+  padding: 6px 28px 6px 10px;
+  font-size: 0.86rem;
+}
+
+.pageStatus {
+  font-size: 0.84rem;
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .pager {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pagerNav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pagerNav > button {
+    width: 100%;
+  }
+}
+
+.periodBlock {
+  display: grid;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.periodTitle {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  letter-spacing: 0.02em;
+}
+
+.pagerInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+/* En escritorio, la fecha no puede encimarse con la cuenta: cada una tiene su ancho mínimo. */
+@media (min-width: 761px) {
+  /* Las celdas de tabla ignoran min-width: la fecha toma el ancho de su contenido sin partirse. */
+  td.dateCell {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  td[data-label="Cuenta"] {
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* La tabla de eventos no tiene colgroup: se ajusta al contenido en vez de repartir el ancho. */
+table.auditTable {
+  table-layout: auto;
+}

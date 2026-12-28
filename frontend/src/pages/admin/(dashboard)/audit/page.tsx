@@ -7,9 +7,9 @@ import {
   Input,
   PageHeader,
   Select,
-  Spinner,
   StatusBadge,
 } from "@/components/ui";
+import { Skeleton } from "@/components/Progress";
 import { QueryEmptyRow } from "@/components/dashboard";
 import { type AuditActionView, type AuditActorView, type AuditPage } from "@/lib/api";
 import { objectTypeLabel } from "@/lib/labels";
@@ -18,7 +18,9 @@ import { useApiQuery } from "@/lib/hooks";
 import styles from "../dashboard.module.css";
 import { AuditEventDetail } from "./AuditEventDetail";
 import { AuditExportDialog, localInputToIso } from "./AuditExportDialog";
+import { AuditDateRange, rangeProblem } from "./AuditDateRange";
 import audit from "./audit.module.css";
+import views from "../views.module.css";
 import {
   IDENTITY_KINDS,
   RESULT_LABELS,
@@ -32,6 +34,8 @@ import {
 import { useAuditLiveUpdates } from "./useAuditLiveUpdates";
 
 const AUTO_REFRESH_KEY = "sentinel.audit.autoRefresh";
+const PAGE_SIZES = [25, 50, 100, 200] as const;
+const DEFAULT_PAGE_SIZE = 50;
 
 function readAutoRefresh(): boolean {
   try {
@@ -93,6 +97,7 @@ export default function AuditPage() {
   const [cursor, setCursor] = useState<number | null>(null);
   const [history, setHistory] = useState<(number | null)[]>([]);
   const [path, setPath] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const events = useApiQuery<AuditPage>(path);
   const actors = useApiQuery<AuditActorView[]>("/audit-events/actors");
@@ -121,8 +126,8 @@ export default function AuditPage() {
   const freshIds = new Set(live.fresh.map((event) => event.id));
   const rows = events.data ? [...live.fresh, ...events.data.items] : [];
 
-  function buildPath(nextCursor: number | null, current: Filters = filters): string {
-    const params = new URLSearchParams({ limit: "50" });
+  function buildPath(nextCursor: number | null, current: Filters = filters, size: number = pageSize): string {
+    const params = new URLSearchParams({ limit: String(size) });
     if (nextCursor) params.set("cursor", String(nextCursor));
     for (const [key, value] of Object.entries(current)) {
       if (!value.trim()) continue;
@@ -137,13 +142,25 @@ export default function AuditPage() {
     return `/audit-events?${params.toString()}`;
   }
 
-  function runSearch(current: Filters) {
+  function runSearch(current: Filters, size: number = pageSize) {
     setCursor(null);
     setHistory([]);
     setExpandedId(null);
-    setPath(buildPath(null, current));
+    setPath(buildPath(null, current, size));
     // Con los mismos filtros la ruta no cambia y el hook no volvería a consultar.
     events.reload();
+  }
+
+  function changePageSize(size: number) {
+    setPageSize(size);
+    // Cambiar el tamaño reinicia en la primera página: el cursor anterior ya no aplica.
+    runSearch(filters, size);
+  }
+
+  function firstPage() {
+    setHistory([]);
+    setCursor(null);
+    setPath(buildPath(null));
   }
 
   useEffect(() => {
@@ -154,6 +171,8 @@ export default function AuditPage() {
 
   function search(event: FormEvent) {
     event.preventDefault();
+    // Un rango invertido no devuelve nada útil: el aviso del selector indica qué corregir.
+    if (rangeProblem({ start: filters.start, end: filters.end })) return;
     runSearch(filters);
   }
 
@@ -211,7 +230,6 @@ export default function AuditPage() {
     options.wmls.some((item) => item.value === filters.action) ||
     options.admin.some((item) => item.value === filters.action);
   const knownType = !filters.object_type || options.objectTypes.includes(filters.object_type);
-  const paged = history.length > 0 || Boolean(events.data?.next_cursor);
 
   return (
     <div className={styles.stack}>
@@ -340,6 +358,10 @@ export default function AuditPage() {
               <Field label="uid del objeto" htmlFor="audit-object-uid">
                 <Input
                   id="audit-object-uid"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  inputMode="text"
                   value={filters.object_uid}
                   placeholder="Exacto, por ejemplo log-0001"
                   onChange={(event) => update("object_uid", event.target.value)}
@@ -348,30 +370,31 @@ export default function AuditPage() {
               <Field label="ID de correlación" htmlFor="audit-correlation">
                 <Input
                   id="audit-correlation"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={filters.correlation_id}
                   onChange={(event) => update("correlation_id", event.target.value)}
                 />
               </Field>
             </div>
             <div className={audit.filterRow}>
-              <Field label="Desde" htmlFor="audit-start">
-                <Input
-                  id="audit-start"
-                  type="datetime-local"
-                  value={filters.start}
-                  onChange={(event) => update("start", event.target.value)}
+              <div className={audit.periodBlock}>
+                <span className={audit.periodTitle}>Periodo</span>
+                <AuditDateRange
+                  idPrefix="audit"
+                  value={{ start: filters.start, end: filters.end }}
+                  onChange={(range) => setFilters((current) => ({ ...current, ...range }))}
+                  onPreset={(range) => {
+                    // Un atajo de periodo busca de inmediato, como las listas.
+                    const next = { ...filters, ...range };
+                    setFilters(next);
+                    runSearch(next);
+                  }}
                 />
-              </Field>
-              <Field label="Hasta" htmlFor="audit-end">
-                <Input
-                  id="audit-end"
-                  type="datetime-local"
-                  value={filters.end}
-                  onChange={(event) => update("end", event.target.value)}
-                />
-              </Field>
+              </div>
               <div className={audit.filterButtons}>
-                <Button type="submit" variant="primary" disabled={events.loading}>
+                <Button type="submit" variant="primary" disabled={events.loading || Boolean(rangeProblem({ start: filters.start, end: filters.end }))}>
                   {events.loading ? "Buscando…" : "Buscar"}
                 </Button>
               </div>
@@ -404,10 +427,12 @@ export default function AuditPage() {
           </div>
         </div>
           {events.loading && !events.data ? (
-            <Spinner />
+            <div className={styles.tableWrap}>
+              <Skeleton rows={4} label="Cargando eventos" />
+            </div>
           ) : (
             <div className={styles.tableWrap}>
-              <table className={styles.table}>
+              <table className={[styles.table, views.fixedTable, audit.auditTable].join(" ")}>
                 <thead>
                   <tr>
                     <th>Fecha</th>
@@ -443,13 +468,13 @@ export default function AuditPage() {
                       return (
                         <Fragment key={event.id}>
                           <tr className={rowClass}>
-                            <td className={[styles.numeric, audit.dateCell].join(" ")}>{formatDateTime(event.occurred_at)}</td>
-                            <td className={styles.wrap}>
+                            <td className={[styles.numeric, audit.dateCell].join(" ")} data-label="Fecha">{formatDateTime(event.occurred_at)}</td>
+                            <td className={styles.wrap} data-label="Cuenta">
                               {/* Un correo se corta antes de la arroba y no a mitad del dominio. */}
                               {event.actor_name.replace("@", "\u200b@")}
                             </td>
-                            <td className={audit.optional}>{event.channel === "wmls" ? "WITSML" : event.channel === "admin" ? "Panel" : event.channel}</td>
-                            <td className={audit.actionCell}>
+                            <td className={audit.optional} data-label="Canal">{event.channel === "wmls" ? "WITSML" : event.channel === "admin" ? "Panel" : event.channel}</td>
+                            <td className={audit.actionCell} data-label="Acción">
                               <span className={audit.actionName}>{actionDisplay(event.action)}</span>
                               <code>
                                 {event.action.split(".").map((part, index) => (
@@ -465,7 +490,7 @@ export default function AuditPage() {
                                 ))}
                               </code>
                             </td>
-                            <td className={audit.optional}>
+                            <td className={audit.optional} data-label="Objeto">
                               {event.object_type ? (
                                 <span className={audit.objectCell}>
                                   {uid ? <code>{uid}</code> : <span className={styles.faint}>sin uid</span>}
@@ -478,16 +503,16 @@ export default function AuditPage() {
                                 <span className={styles.faint}>—</span>
                               )}
                             </td>
-                            <td>
+                            <td data-label="Resultado">
                               <StatusBadge
                                 status={resultTone(event.result)}
                                 label={RESULT_LABELS[event.result] ?? event.result}
                               />
                             </td>
-                            <td className={[styles.numeric, audit.optional].join(" ")}>
+                            <td className={[styles.numeric, audit.optional].join(" ")} data-label="Código">
                               {code ?? <span className={styles.faint}>—</span>}
                             </td>
-                            <td>
+                            <td className={views.actionsCell} data-label="Detalle">
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -529,19 +554,41 @@ export default function AuditPage() {
             </div>
           )}
 
-          {paged ? (
-            <div className={audit.pager}>
-              <Button size="sm" onClick={previousPage} disabled={history.length === 0 || events.loading}>
-                Más recientes
-              </Button>
-              <Button size="sm" onClick={nextPage} disabled={!events.data?.next_cursor || events.loading}>
-                Más antiguos
-              </Button>
-              <span className={styles.faint}>
-                {history.length > 0 ? `Página ${history.length + 1}` : "Página 1"}
-                {events.data?.next_cursor ? "" : " (la última)"}
-              </span>
-            </div>
+          {events.data ? (
+            <nav className={audit.pager} aria-label="Paginación de eventos">
+              <div className={audit.pagerNav}>
+                <Button size="sm" onClick={firstPage} disabled={history.length === 0 || events.loading}>
+                  Primera página
+                </Button>
+                <Button size="sm" onClick={previousPage} disabled={history.length === 0 || events.loading}>
+                  ← Más recientes
+                </Button>
+                <Button size="sm" onClick={nextPage} disabled={!events.data?.next_cursor || events.loading}>
+                  Más antiguos →
+                </Button>
+              </div>
+              <div className={audit.pagerInfo}>
+                <label className={audit.pageSize}>
+                  Por página
+                  <Select
+                    aria-label="Eventos por página"
+                    value={pageSize}
+                    disabled={events.loading}
+                    onChange={(event) => changePageSize(Number(event.target.value))}
+                  >
+                    {PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+                <span className={audit.pageStatus} aria-live="polite">
+                  Página {history.length + 1}
+                  {events.data?.next_cursor ? "" : " · última"}
+                </span>
+              </div>
+            </nav>
           ) : null}
       </section>
 

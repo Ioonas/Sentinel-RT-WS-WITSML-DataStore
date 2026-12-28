@@ -296,3 +296,32 @@ textarea.input {
   color: var(--color-warn-text);
 }
 
+
+/* Pantallas táctiles: objetivos de al menos 44 px (recomendación de accesibilidad táctil). */
+@media (pointer: coarse) {
+  .sm {
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 0.9rem;
+  }
+
+  .md {
+    min-height: 46px;
+    padding: 11px 18px;
+  }
+
+  .input {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  .passwordToggle {
+    min-height: 40px;
+    min-width: 44px;
+    padding: 0 12px;
+  }
+
+  .badge {
+    min-height: 28px;
+  }
+}

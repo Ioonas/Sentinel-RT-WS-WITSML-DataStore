@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Alert, Card, Input, PageHeader, Spinner } from "@/components/ui";
+import { Alert, Card, Input, PageHeader } from "@/components/ui";
+import { Skeleton } from "@/components/Progress";
 import { QueryEmptyRow, Section } from "@/components/dashboard";
 import { type AccessView, type PermissionView, type RoleView } from "@/lib/api";
 import { useApiQuery } from "@/lib/hooks";
@@ -49,7 +50,7 @@ export default function AccessPage() {
           Roles de personas
         </h2>
         {roles.loading && !roles.data ? (
-          <Spinner />
+          <Skeleton rows={2} label="Cargando roles" />
         ) : (
           <ul className={views.roleList}>
             {(roles.data ?? []).map((role) => {
@@ -106,7 +107,7 @@ export default function AccessPage() {
             </div>
           </div>
           {access.loading && !access.data ? (
-            <Spinner />
+            <Skeleton rows={3} label="Cargando accesos" />
           ) : (
             <div className={styles.tableWrap}>
               <table className={[styles.table, views.fixedTable].join(" ")}>
@@ -176,7 +177,7 @@ export default function AccessPage() {
           description="Lo que significa cada permiso que se puede conceder a una persona."
         >
           {permissions.loading && !permissions.data ? (
-            <Spinner />
+            <Skeleton rows={2} label="Cargando permisos" />
           ) : (
             <dl className={views.catalog}>
               {(permissions.data ?? []).map((item) => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Button, Input, PasswordInput } from "@/components/ui";
+import { sanitizePhone } from "@/lib/masks";
 import { ApiError, api, type SetupMailCheck } from "@/lib/api";
 import {
   contextTermIn,
@@ -349,10 +350,11 @@ export function SetupWizard({ onAlreadyDone, onCompleted }: { onAlreadyDone: () 
                   id="contact-phone"
                   type="tel"
                   autoComplete="tel"
+                  maxLength={32}
                   value={form.contact_phone}
                   aria-invalid={errors.contact_phone ? true : undefined}
                   aria-describedby={describedBy("contact-phone", errors.contact_phone, true)}
-                  onChange={(event) => update("contact_phone", event.target.value)}
+                  onChange={(event) => update("contact_phone", sanitizePhone(event.target.value))}
                 />
               </SetupField>
             </div>

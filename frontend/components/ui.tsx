@@ -82,8 +82,37 @@ export function Field({
   );
 }
 
+/**
+ * Atributos por tipo de dato: abren el teclado correcto en el celular y evitan
+ * correcciones que estorban (mayúsculas en un correo, corrector en un código).
+ * Lo que pase el llamador siempre gana.
+ */
+function inputDefaults(props: InputHTMLAttributes<HTMLInputElement>): InputHTMLAttributes<HTMLInputElement> {
+  const decimal = props.step === "any" || (typeof props.step === "number" && !Number.isInteger(props.step));
+  switch (props.type) {
+    case "email":
+      return { inputMode: "email", autoComplete: "email", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, enterKeyHint: "next" };
+    case "tel":
+      return { inputMode: "tel", autoComplete: "tel", enterKeyHint: "next" };
+    case "number":
+      return { inputMode: decimal ? "decimal" : "numeric", enterKeyHint: "next" };
+    case "search":
+      return { inputMode: "search", enterKeyHint: "search", autoCapitalize: "none", spellCheck: false };
+    case "url":
+      return { inputMode: "url", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, enterKeyHint: "next" };
+    default:
+      return {};
+  }
+}
+
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={[styles.input, props.className].filter(Boolean).join(" ")} />;
+  return (
+    <input
+      {...inputDefaults(props)}
+      {...props}
+      className={[styles.input, props.className].filter(Boolean).join(" ")}
+    />
+  );
 }
 
 export function PasswordInput({

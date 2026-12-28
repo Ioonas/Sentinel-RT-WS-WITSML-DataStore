@@ -1,0 +1,81 @@
+/* Guía de alta: barra de avance y pasos. Pensada para un ancho de teléfono primero. */
+
+.guide {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.title {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.step:first-child {
+  border-top: none;
+}
+
+.index {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: var(--border-width) solid var(--color-border-strong);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.step[data-state="done"] .index {
+  border-color: var(--color-ok);
+  background: var(--color-ok-soft);
+  color: var(--color-ok-text);
+}
+
+.stepText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stepLabel {
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.stepHint {
+  font-size: 0.8rem;
+  color: var(--color-text-faint);
+}
+
+.state {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.step[data-state="done"] .state {
+  color: var(--color-ok-text);
+}
