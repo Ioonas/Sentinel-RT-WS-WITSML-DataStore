@@ -494,7 +494,8 @@ export function ScopedWellDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = name.trim().length > 0 && timeZone.trim().length > 0 && reason.trim().length >= 5;
+  const ready =
+    name.trim().length > 0 && TIME_ZONE_PATTERN.test(timeZone.trim()) && reason.trim().length >= 5;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -542,15 +543,20 @@ export function ScopedWellDialog({
         <Field label="Uid (opcional)" htmlFor="scoped-well-uid">
           <Input id="scoped-well-uid" maxLength={64} value={uid} onChange={(event) => setUid(event.target.value)} />
         </Field>
-        <Field label="Zona horaria" htmlFor="scoped-well-tz" hint="Por ejemplo -06:00.">
-          <Input
+        <FieldGroup
+          label="Zona horaria"
+          labelId="scoped-well-tz-label"
+          valid={TIME_ZONE_PATTERN.test(timeZone)}
+          hint="Elija una zona de la lista o escriba un desfase como -06:00."
+        >
+          <TimeZoneField
             id="scoped-well-tz"
-            required
-            maxLength={64}
+            labelId="scoped-well-tz-label"
             value={timeZone}
-            onChange={(event) => setTimeZone(event.target.value)}
+            invalid={Boolean(timeZone) && !TIME_ZONE_PATTERN.test(timeZone)}
+            onChange={setTimeZone}
           />
-        </Field>
+        </FieldGroup>
         <Field label="Motivo del alta" htmlFor="scoped-well-reason" hint="Queda en auditoría. Mínimo 5 caracteres.">
           <Input
             id="scoped-well-reason"

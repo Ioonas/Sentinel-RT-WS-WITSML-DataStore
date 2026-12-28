@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
-import { Alert, Button, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Button, Field, FieldGroup, Input, PageHeader, Select } from "@/components/ui";
+import { TimeZoneField } from "@/components/TimeZoneField";
 import { Link } from "@/components/navigation";
 import { useReauth } from "@/components/Reauth";
 import { ApiError, api, type ObjectOwnerView, type ObjectView, type SessionView } from "@/lib/api";
@@ -374,26 +375,26 @@ export default function NewObjectPage() {
                     <Field label="Operadora" htmlFor="d-operator">
                       <Input id="d-operator" maxLength={64} value={details.operator ?? ""} onChange={(e) => setDetail("operator", e.target.value)} />
                     </Field>
-                    <Field
+                    <FieldGroup
                       label="Zona horaria"
-                      htmlFor="d-timezone"
+                      labelId="d-timezone-label"
+                      valid={!!details.timeZone && !badTimeZone}
                       hint={
                         badTimeZone
-                          ? "Use Z o ±hh:mm, por ejemplo -06:00."
+                          ? "Elija una zona de la lista o escriba un desfase como -06:00."
                           : needsTimeZone
-                            ? "WITSML la exige cuando el pozo lleva datos."
-                            : "Formato Z o ±hh:mm."
+                            ? "WITSML la exige cuando el pozo lleva datos. Elija una zona de la lista o escriba un desfase."
+                            : "Elija una zona de la lista o escriba un desfase como -06:00."
                       }
                     >
-                      <Input
+                      <TimeZoneField
                         id="d-timezone"
-                        maxLength={6}
-                        placeholder={browserTimeZone()}
-                        aria-invalid={badTimeZone || needsTimeZone || undefined}
+                        labelId="d-timezone-label"
                         value={details.timeZone ?? ""}
-                        onChange={(e) => setDetail("timeZone", e.target.value)}
+                        invalid={badTimeZone || needsTimeZone}
+                        onChange={(next) => setDetail("timeZone", next)}
                       />
-                    </Field>
+                    </FieldGroup>
                     <Field label="Estado del pozo" htmlFor="d-status">
                       <ChoiceSelect id="d-status" value={details.statusWell ?? ""} choices={WELL_STATUS} onChange={(v) => setDetail("statusWell", v)} />
                     </Field>

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from sentinel.admin_api.deps import (
@@ -39,7 +41,7 @@ from sentinel.audit_config.domain import AuditChannel, AuditResult
 from sentinel.bootstrap.container import RequestServices
 from sentinel.identity_access.domain import ALL_ADMIN_PERMISSIONS, HumanRole
 from sentinel.identity_access.service import session_reference
-from sentinel.shared.errors import AuthenticationError
+from sentinel.shared.errors import AuthenticationError, ValidationError
 
 router = APIRouter(tags=["Sesión administrativa"])
 
@@ -201,6 +203,16 @@ async def request_recovery(
 ) -> MessageView:
     """Solicitud genérica: nunca confirma si la cuenta existe."""
     rate_limit(request, "recovery", limit=5)
+    generic = MessageView(message="Si la cuenta existe, recibirá un enlace de recuperación.")
+    # Sin dirección pública no se puede armar el enlace. Se revisa antes de crear el token
+    # y la respuesta sigue igual, para que nadie pueda deducir qué cuentas existen.
+    try:
+        services.mail.require_public_origin()
+    except ValidationError:
+        logging.getLogger(__name__).error(
+            "Recuperación omitida: SENTINEL_ADMIN_ORIGIN no es una URL completa."
+        )
+        return generic
     token, user = await services.identities.request_password_reset(payload.email)
     if token is not None and user is not None:
         await services.mail.enqueue_recovery(user.email, token)

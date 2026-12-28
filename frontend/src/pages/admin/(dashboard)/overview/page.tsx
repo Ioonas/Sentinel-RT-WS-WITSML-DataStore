@@ -31,7 +31,7 @@ function dependencyDetail(name: string, detail: Record<string, unknown>): string
 
 function overallText(status: string | undefined): string {
   if (status === "available") return "Todo funciona";
-  if (status === "degraded") return "Funciona con fallas";
+  if (status === "degraded") return "Hay fallas en algunos servicios";
   if (status === "unavailable") return "Hay servicios sin respuesta";
   return "Consultando…";
 }

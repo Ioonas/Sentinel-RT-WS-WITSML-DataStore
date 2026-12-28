@@ -903,6 +903,8 @@ async def admin_reset_user_password(
             "Para cambiar su propia contraseña use la sección Mi cuenta."
         )
     # El enlace va por correo; nunca se devuelve ni se muestra en pantalla.
+    # Se revisa el origen antes de crear el token: si falla, no queda un token sin enviar.
+    services.mail.require_public_origin()
     token, user = await services.identities.admin_password_reset(user_id)
     await services.mail.enqueue_recovery(user.email, token)
     await audit(
