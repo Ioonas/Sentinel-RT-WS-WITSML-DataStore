@@ -32,6 +32,14 @@ const PERMISSION_INFO: Record<string, PermissionInfo> = {
     label: "Borrar objetos",
     description: "Eliminar pozos, sondeos, registros o trayectorias. Pide motivo y confirmación.",
   },
+  "admin.objects.edit_scoped": {
+    label: "Editar pozos de su cuenta",
+    description: "Cambiar datos de pozos y pozos laterales dentro del alcance de la cuenta vinculada. Pide motivo; los datos sensibles piden reautenticación.",
+  },
+  "admin.objects.create_scoped": {
+    label: "Dar de alta pozos de su cuenta",
+    description: "Crear pozos y pozos laterales a nombre de la cuenta vinculada, que queda como dueña.",
+  },
   "admin.health.read": {
     label: "Ver estado del servicio",
     description: "Consultar si la base de datos, el correo y las demás dependencias funcionan.",

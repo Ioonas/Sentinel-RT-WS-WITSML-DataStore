@@ -4,15 +4,17 @@ import { Alert, Button, Field, Input, PageHeader, Select } from "@/components/ui
 import { ActionMenu, type ActionMenuItem } from "@/components/ActionMenu";
 import { QueryEmptyRow } from "@/components/dashboard";
 import { Link } from "@/components/navigation";
-import type { ObjectOwnerView, ObjectView, SessionView } from "@/lib/api";
+import { api, ApiError, type ObjectOwnerView, type ObjectView, type SessionView } from "@/lib/api";
+import { useReauth } from "@/components/Reauth";
+import { UndoToast } from "@/components/UndoToast";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
 import { can } from "@/lib/permissions";
 import styles from "../dashboard.module.css";
 import views from "../views.module.css";
-import { AssignOwnerDialog, DeleteObjectDialog } from "./ObjectDialogs";
+import { AssignOwnerDialog, DeleteObjectDialog, EditObjectDialog, fieldLabel, type SavedChange } from "./ObjectDialogs";
 import { ObjectDrawer } from "./ObjectDrawer";
-import { OBJECT_TYPES, objectKey, parseObjectKey, relativeTime, sameObject, typeLabel, type ObjectTarget } from "./objectLabels";
+import { OBJECT_TYPES, objectApiPath, objectKey, parseObjectKey, relativeTime, sameObject, typeLabel, type ObjectTarget } from "./objectLabels";
 import css from "./objects.module.css";
 
 type Target = ObjectTarget;
@@ -57,6 +59,7 @@ export default function ObjectsPage() {
   const profile = useApiQuery<SessionView>("/profile");
   const canWrite = can(profile.data, "admin.objects.write");
   const canDelete = can(profile.data, "admin.objects.delete");
+  const canEdit = can(profile.data, "admin.objects.edit_scoped");
   const canAudit = can(profile.data, "admin.audit.read");
   const linked = profile.data?.linked_service_account ?? null;
 
@@ -132,6 +135,10 @@ export default function ObjectsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [assignTarget, setAssignTarget] = useState<ObjectView | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ObjectView | null>(null);
+  const [editTarget, setEditTarget] = useState<ObjectView | null>(null);
+  const [undo, setUndo] = useState<SavedChange | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const { runWithReauth } = useReauth();
   const [drawerToken, setDrawerToken] = useState(0);
 
   function update(changes: Record<string, string | null>) {
@@ -572,10 +579,12 @@ export default function ObjectsPage() {
           canWrite={canWrite}
           canDelete={canDelete}
           canAudit={canAudit}
+          canEdit={canEdit}
           onClose={close}
           onOpen={open}
           onAssign={setAssignTarget}
           onDelete={setDeleteTarget}
+          onEdit={setEditTarget}
           onShowChildren={showChildren}
         />
       ) : null}
@@ -594,6 +603,56 @@ export default function ObjectsPage() {
             results.reload();
             wells.reload();
             setDrawerToken((value) => value + 1);
+          }}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <EditObjectDialog
+          target={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={(change) => {
+            setEditTarget(null);
+            setUndo(change);
+            setMessage(`${change.target.name || change.target.uid}: cambio guardado.`);
+            results.reload();
+            if (change.target.object_type === "well") wells.reload();
+            setDrawerToken((value) => value + 1);
+          }}
+        />
+      ) : null}
+
+      {undo ? (
+        <UndoToast
+          message={`Cambio guardado en ${undo.target.name || undo.target.uid}.`}
+          busy={undoBusy}
+          details={Object.keys(undo.changes).map((key) => ({
+            label: fieldLabel(key),
+            before: undo.before[key] ?? "",
+            after: undo.changes[key] ?? "",
+          }))}
+          onKeep={() => setUndo(null)}
+          onUndo={async () => {
+            const saved = undo;
+            setUndoBusy(true);
+            try {
+              await runWithReauth(() =>
+                api<ObjectView>(objectApiPath(saved.target), {
+                  method: "PATCH",
+                  body: JSON.stringify({ changes: saved.before, reason: "Deshacer cambio reciente" }),
+                }),
+              );
+              setUndo(null);
+              setMessage(`${saved.target.name || saved.target.uid}: cambio deshecho.`);
+              results.reload();
+              if (saved.target.object_type === "well") wells.reload();
+              setDrawerToken((value) => value + 1);
+            } catch (caught) {
+              setMessage(caught instanceof ApiError ? caught.message : "No se pudo deshacer el cambio.");
+              setUndo(null);
+            } finally {
+              setUndoBusy(false);
+            }
           }}
         />
       ) : null}

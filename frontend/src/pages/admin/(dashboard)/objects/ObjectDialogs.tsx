@@ -3,7 +3,14 @@ import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { ModalDialog } from "@/components/Dialog";
 import { useReauth } from "@/components/Reauth";
 import dialogStyles from "@/components/Dialog.module.css";
-import { ApiError, api, type MessageView, type ObjectOwnerView, type ObjectView } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  type MessageView,
+  type ObjectOverviewView,
+  type ObjectOwnerView,
+  type ObjectView,
+} from "@/lib/api";
 import { objectApiPath, typeLabel } from "./objectLabels";
 import css from "./objects.module.css";
 
@@ -124,6 +131,7 @@ export function DeleteObjectDialog({
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uidCopied, setUidCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -227,7 +235,15 @@ export function DeleteObjectDialog({
               onChange={(event) => setReason(event.target.value)}
             />
           </Field>
-          <Field label="Para confirmar, escriba el uid" htmlFor="delete-confirmation" hint={target.uid}>
+          <div className={css.uidBox}>
+            <span className={dialogStyles.text}>
+              Uid del objeto: <code id="delete-uid">{target.uid}</code>
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => copyUid(target.uid, setUidCopied)}>
+              {uidCopied ? "Copiado" : "Copiar uid"}
+            </Button>
+          </div>
+          <Field label="Para confirmar, escriba el uid" htmlFor="delete-confirmation">
             <Input
               id="delete-confirmation"
               required
@@ -255,3 +271,190 @@ export function DeleteObjectDialog({
     </ModalDialog>
   );
 }
+
+export type SavedChange = {
+  target: ObjectView;
+  changes: Record<string, string>;
+  before: Record<string, string>;
+  sensitive: boolean;
+};
+
+/** Campos de la cuenta vinculada: los descriptivos no piden reautenticación; los sensibles sí. */
+export const DESCRIPTIVE_EDIT_FIELDS = ["name", "description"] as const;
+export const SENSITIVE_EDIT_FIELDS = [
+  { key: "field", label: "Campo" },
+  { key: "country", label: "País" },
+  { key: "operator", label: "Operadora" },
+  { key: "timeZone", label: "Zona horaria" },
+] as const;
+const SENSITIVE_KEYS: readonly string[] = SENSITIVE_EDIT_FIELDS.map((item) => item.key);
+
+export function copyUid(uid: string, setCopied: (value: boolean) => void) {
+  navigator.clipboard
+    ?.writeText(uid)
+    .then(() => setCopied(true))
+    .catch(() => setCopied(false));
+}
+
+export function EditObjectDialog({
+  target,
+  onClose,
+  onSaved,
+}: {
+  target: ObjectView;
+  onClose: () => void;
+  onSaved: (change: SavedChange) => void;
+}) {
+  const { runWithReauth } = useReauth();
+  const [original, setOriginal] = useState<Record<string, string> | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<ObjectOverviewView>(objectApiPath(target, "/overview"))
+      .then((view) => {
+        if (cancelled) return;
+        const current: Record<string, string> = {
+          name: target.name ?? "",
+          description: view.facts.description ?? "",
+        };
+        for (const item of SENSITIVE_EDIT_FIELDS) current[item.key] = view.facts[item.key] ?? "";
+        setOriginal(current);
+        setValues(current);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setLoadError(caught instanceof ApiError ? caught.message : "No se pudieron cargar los datos del objeto.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target]);
+
+  const changedKeys = original
+    ? Object.keys(values).filter((key) => values[key] !== original[key])
+    : [];
+  const sensitive = changedKeys.some((key) => SENSITIVE_KEYS.includes(key));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!original || changedKeys.length === 0) return;
+    const changes = Object.fromEntries(changedKeys.map((key) => [key, values[key]]));
+    const before = Object.fromEntries(changedKeys.map((key) => [key, original[key]]));
+    setBusy(true);
+    setError(null);
+    try {
+      await runWithReauth(() =>
+        api<ObjectView>(objectApiPath(target), {
+          method: "PATCH",
+          body: JSON.stringify({ changes, reason }),
+        }),
+      );
+      onSaved({ target, changes, before, sensitive });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "No se pudo guardar el cambio.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ready = original !== null && changedKeys.length > 0 && reason.trim().length >= 5;
+
+  return (
+    <ModalDialog
+      titleId="edit-object-title"
+      descriptionId="edit-object-description"
+      busy={busy}
+      onClose={onClose}
+    >
+      <h2 id="edit-object-title" className={dialogStyles.title}>
+        Editar {typeLabel(target.object_type).toLowerCase()}
+      </h2>
+      <p id="edit-object-description" className={dialogStyles.text}>
+        <strong>{subjectOf(target)}</strong>. Cada cambio queda en auditoría y se puede deshacer
+        durante 10 segundos desde el aviso que aparece al guardar.
+      </p>
+
+      {loadError ? <Alert>{loadError}</Alert> : null}
+      {original === null && !loadError ? <p className={dialogStyles.text}>Cargando datos…</p> : null}
+
+      {original !== null ? (
+        <form className={dialogStyles.form} onSubmit={submit}>
+          <Field label="Nombre" htmlFor="edit-name">
+            <Input
+              id="edit-name"
+              data-initial-focus
+              maxLength={64}
+              value={values.name ?? ""}
+              onChange={(event) => setValues({ ...values, name: event.target.value })}
+            />
+          </Field>
+          <Field label="Descripción" htmlFor="edit-description">
+            <Input
+              id="edit-description"
+              maxLength={255}
+              value={values.description ?? ""}
+              onChange={(event) => setValues({ ...values, description: event.target.value })}
+            />
+          </Field>
+
+          <fieldset className={css.sensitiveFields}>
+            <legend>Datos sensibles</legend>
+            <p className={css.faint}>Cambiarlos pide reautenticación reciente.</p>
+            {SENSITIVE_EDIT_FIELDS.map((item) => (
+              <Field key={item.key} label={item.label} htmlFor={`edit-${item.key}`}>
+                <Input
+                  id={`edit-${item.key}`}
+                  maxLength={64}
+                  value={values[item.key] ?? ""}
+                  onChange={(event) => setValues({ ...values, [item.key]: event.target.value })}
+                />
+              </Field>
+            ))}
+          </fieldset>
+
+          <Field label="Motivo del cambio" htmlFor="edit-reason" hint="Queda en auditoría. Mínimo 5 caracteres.">
+            <Input
+              id="edit-reason"
+              required
+              minLength={5}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Field>
+
+          {changedKeys.length > 0 ? (
+            <p className={dialogStyles.text}>
+              Se cambiará: {changedKeys.map((key) => fieldLabel(key)).join(", ")}
+              {sensitive ? " (incluye datos sensibles)" : ""}.
+            </p>
+          ) : (
+            <p className={css.faint}>No hay cambios por guardar.</p>
+          )}
+          {error ? <Alert>{error}</Alert> : null}
+          <div className={dialogStyles.actions}>
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={busy || !ready}>
+              {busy ? "Guardando…" : "Guardar cambio"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </ModalDialog>
+  );
+}
+
+export function fieldLabel(key: string): string {
+  if (key === "name") return "nombre";
+  if (key === "description") return "descripción";
+  return SENSITIVE_EDIT_FIELDS.find((item) => item.key === key)?.label.toLowerCase() ?? key;
+}
+

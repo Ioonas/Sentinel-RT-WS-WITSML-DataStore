@@ -27,10 +27,12 @@ export function ObjectDrawer({
   canWrite,
   canDelete,
   canAudit,
+  canEdit,
   onClose,
   onOpen,
   onAssign,
   onDelete,
+  onEdit,
   onShowChildren,
 }: {
   target: Target;
@@ -40,10 +42,12 @@ export function ObjectDrawer({
   canWrite: boolean;
   canDelete: boolean;
   canAudit: boolean;
+  canEdit: boolean;
   onClose: () => void;
   onOpen: (item: Target) => void;
   onAssign: (item: ObjectView) => void;
   onDelete: (item: ObjectView) => void;
+  onEdit: (item: ObjectView) => void;
   /** Lleva a la tabla los dependientes de este objeto. */
   onShowChildren: (item: ObjectView) => void;
 }) {
@@ -169,6 +173,11 @@ export function ObjectDrawer({
           </nav>
 
           <div className={css.drawerActions}>
+            {canEdit && (item.object_type === "well" || item.object_type === "wellbore") ? (
+              <Button size="sm" variant="secondary" onClick={() => onEdit(item)}>
+                Editar
+              </Button>
+            ) : null}
             {canWrite ? (
               <Button size="sm" onClick={() => onAssign(item)}>
                 Cambiar cuenta dueña
