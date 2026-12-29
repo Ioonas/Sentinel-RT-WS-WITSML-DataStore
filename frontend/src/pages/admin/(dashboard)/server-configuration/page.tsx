@@ -147,7 +147,8 @@ export default function ServerConfigurationPage() {
   const [mailBackoff, setMailBackoff] = useState("");
   const [mailBusy, setMailBusy] = useState(false);
   const [mailFeedback, setMailFeedback] = useState<Feedback>(null);
-  const failed = useApiQuery<MailOutboxPage>("/mail-outbox?status=failed&limit=50");
+  const mayReadMail = !session.data || can(session.data, "admin.health.read");
+  const failed = useApiQuery<MailOutboxPage>(mayReadMail ? "/mail-outbox?status=failed&limit=50" : null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [retryFeedback, setRetryFeedback] = useState<Feedback>(null);
 
@@ -685,6 +686,7 @@ export default function ServerConfigurationPage() {
             </Section>
           </Card>
 
+          {mayReadMail ? (
           <Card>
             <Section
               title="Correos fallidos"
@@ -755,6 +757,13 @@ export default function ServerConfigurationPage() {
               </div>
             </Section>
           </Card>
+          ) : (
+          <Card>
+            <Section title="Correos fallidos" description="Agotaron sus intentos. Al reintentar vuelven a la cola.">
+              <Alert tone="info">Su cuenta no tiene permiso para ver los correos fallidos.</Alert>
+            </Section>
+          </Card>
+          )}
         </section>
       ) : null}
 

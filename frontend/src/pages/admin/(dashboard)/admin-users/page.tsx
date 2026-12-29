@@ -117,8 +117,15 @@ export default function AdminUsersPage() {
   const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser;
   // Enviar exige una elección real: el rol predeterminado no basta si la etapa Rol es la última.
   const inviteRoleAllowed = canAssignRole(session, roles.data, inviteRole);
+  // Sustituir una invitación (también vencida) exige el permiso de reenvío; sin él no se envía,
+  // para no anular la pendiente y que el servidor rechace la nueva.
+  const replacementBlocked =
+    !canResend &&
+    (pendingInvitations.data ?? []).some((item) => item.email.toLowerCase() === normalizedEmail);
   const inviteReadyToSend =
-    inviteRoleAllowed && (inviteRole === "administrador" ? !missingDelegation : inviteRoleTouched);
+    inviteRoleAllowed &&
+    !replacementBlocked &&
+    (inviteRole === "administrador" ? !missingDelegation : inviteRoleTouched);
   // Con una invitación pendiente al mismo correo y rol se reenvía, si se tiene ese permiso.
   const willResend =
     canResend && pendingForEmail?.role === inviteRole && inviteRole !== "administrador";
@@ -237,7 +244,11 @@ export default function AdminUsersPage() {
   function askCancelInvitation(item: InvitationSummaryView) {
     setConfirming({
       title: "Cancelar invitación",
-      description: `El enlace enviado a ${item.email} dejará de aceptarse. Si necesita invitarlo de nuevo, cree una invitación nueva.`,
+      description: `El enlace enviado a ${item.email} dejará de aceptarse. ${
+        canResend
+          ? "Si necesita invitarlo de nuevo, cree una invitación nueva."
+          : "Sin el permiso para reenviar invitaciones, no podrá volver a invitarlo hasta que venza el plazo de esta."
+      }`,
       confirmLabel: "Cancelar invitación",
       run: () => revokeInvitation(item),
     });
@@ -437,7 +448,7 @@ export default function AdminUsersPage() {
             <Skeleton rows={3} label="Cargando personas" />
           ) : (
             <div className={styles.tableWrap}>
-              <table className={[styles.table, views.fixedTable].join(" ")}>
+              <table className={[styles.table, views.fixedTable, views.wrapText].join(" ")}>
                 <colgroup>
                   <col style={{ width: "38%" }} />
                   <col style={{ width: "24%" }} />
@@ -524,7 +535,7 @@ export default function AdminUsersPage() {
             <Alert>{invitationsError.message}</Alert>
           ) : (
             <div className={styles.tableWrap}>
-              <table className={[styles.table, views.fixedTable, views.pairedCards].join(" ")}>
+              <table className={[styles.table, views.fixedTable, views.pairedCards, views.wrapText].join(" ")}>
                 <colgroup>
                   <col style={{ width: "46%" }} />
                   <col style={{ width: "18%" }} />
@@ -639,7 +650,9 @@ export default function AdminUsersPage() {
                 autoComplete="email"
                 placeholder="nombre@empresa.com"
                 aria-invalid={Boolean(existingUser) || undefined}
-                aria-describedby={existingUser || pendingForEmail ? "invite-email-note" : undefined}
+                aria-describedby={
+                  existingUser || replacementBlocked || pendingForEmail ? "invite-email-note" : undefined
+                }
                 value={inviteEmail}
                 onChange={(event) => {
                   setInviteEmail(event.target.value);
@@ -650,6 +663,10 @@ export default function AdminUsersPage() {
             {existingUser ? (
               <span id="invite-email-note" className={views.fieldError}>
                 {existingUser.display_name} ya tiene cuenta con este correo.
+              </span>
+            ) : replacementBlocked ? (
+              <span id="invite-email-note" className={views.fieldError}>
+                Ya tiene una invitación pendiente. Sustituirla requiere el permiso para reenviar invitaciones.
               </span>
             ) : pendingForEmail ? (
               <span id="invite-email-note" className={views.fieldNote}>

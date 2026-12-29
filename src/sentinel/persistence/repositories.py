@@ -1556,6 +1556,15 @@ class SqlAlchemyIdentityRepository:
         )
         return [_to_invitation(row) for row in rows]
 
+    async def list_invitations_for_email(self, email: str) -> list[InvitationRecord]:
+        """Todas las del correo, incluidas canceladas y aceptadas; la más reciente primero."""
+        rows = await self._session.scalars(
+            select(InvitationRow)
+            .where(InvitationRow.email == email)
+            .order_by(InvitationRow.created_at.desc())
+        )
+        return [_to_invitation(row) for row in rows]
+
     async def mark_invitation_accepted(
         self, invitation_id: str, accepted_at: datetime
     ) -> None:

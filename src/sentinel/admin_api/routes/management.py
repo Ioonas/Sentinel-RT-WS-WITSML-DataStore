@@ -799,6 +799,19 @@ def _guard_role(auth: AuthContext, role: HumanRole) -> None:
     _guard_grant(auth, sorted(permissions_for_role(role.value)))
 
 
+async def _guard_replacement(
+    services: RequestServices, auth: AuthContext, email: str
+) -> None:
+    """Sustituir una invitación equivale a reenviarla: exige el permiso de reenvío."""
+    if auth.principal.has(AdminPermission.INVITATIONS_RESEND):
+        return
+    if await services.identities.replaces_invitation(email):
+        raise PermissionDenied(
+            "Ese correo ya tiene una invitación. Sustituirla requiere el permiso para "
+            "reenviar invitaciones."
+        )
+
+
 async def _guard_self_change(
     services: RequestServices, auth: AuthContext, user_id: str, payload: AdminUserUpdate
 ) -> None:
@@ -1054,6 +1067,7 @@ async def create_invitation(
     _guard_superadmin(auth, payload.role)
     _guard_role(auth, payload.role)
     _guard_grant(auth, payload.permissions)
+    await _guard_replacement(services, auth, payload.email)
     services.mail.require_public_origin()
     invitation, token = await services.identities.create_invitation(
         email=payload.email,
@@ -1491,6 +1505,8 @@ async def invite_web_access(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationView:
+    _guard_role(auth, HumanRole.LINKED_READER)
+    await _guard_replacement(services, auth, payload.email)
     services.mail.require_public_origin()
     invitation, token = await services.identities.invite_linked_user(
         account_id=account_id,

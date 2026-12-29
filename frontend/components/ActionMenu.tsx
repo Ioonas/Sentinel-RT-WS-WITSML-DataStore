@@ -144,6 +144,10 @@ export function ActionMenu({
             event.preventDefault();
             openMenu();
           }
+          if (event.key === "Escape" && open) {
+            event.preventDefault();
+            close(true);
+          }
         }}
       >
         {label}

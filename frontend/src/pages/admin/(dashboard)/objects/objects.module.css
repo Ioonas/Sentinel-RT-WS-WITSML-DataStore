@@ -481,7 +481,8 @@ table.objectsTable td {
   overflow-wrap: anywhere;
 }
 
-.drawerHeader h2:focus {
+/* Al abrir con teclado el título muestra el foco; con ratón o toque, no. */
+.drawerHeader h2:focus:not(:focus-visible) {
   outline: none;
 }
 

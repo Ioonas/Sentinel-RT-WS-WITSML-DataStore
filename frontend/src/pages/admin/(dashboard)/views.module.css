@@ -446,7 +446,9 @@ table.fixedTable td {
 }
 
 .toolbarActions input[type="search"] {
-  width: min(100%, 280px);
+  /* Ancho fijo con tope: un porcentaje aquí hacía que el selector bajara de línea sin necesidad. */
+  width: 280px;
+  max-width: 100%;
 }
 
 .permColumns {
@@ -754,6 +756,13 @@ table.fixedTable td {
   }
 
   .tabs button {
+    min-height: 44px;
+  }
+}
+
+/* Táctil: las etiquetas de casilla miden al menos 44 px de alto. */
+@media (pointer: coarse) {
+  .check {
     min-height: 44px;
   }
 }

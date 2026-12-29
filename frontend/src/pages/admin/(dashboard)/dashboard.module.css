@@ -205,7 +205,9 @@
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: 0.74rem;
-  white-space: nowrap;
+  /* Un uid largo se parte dentro de la etiqueta en lugar de ensanchar la página. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .checks {
@@ -379,5 +381,45 @@
 @media (max-width: 560px) {
   .grantRow {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* Tabla dentro de un diálogo: en pantallas angostas el correo ocupa su propia línea. */
+@media (max-width: 640px) {
+  .stackRows,
+  .stackRows tbody {
+    display: block;
+  }
+
+  .stackRows tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .stackRows tr + tr {
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .table.stackRows td {
+    padding: 0;
+    border: none;
+  }
+
+  .stackRows td:first-child {
+    flex: 1 0 100%;
+  }
+}
+
+/* Táctil: las etiquetas de casilla miden al menos 44 px de alto. */
+@media (pointer: coarse) {
+  label.groupLabel,
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
   }
 }

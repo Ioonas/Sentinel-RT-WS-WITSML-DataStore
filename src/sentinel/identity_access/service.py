@@ -612,6 +612,20 @@ class IdentityService:
             permissions=permissions,
         )
 
+    async def replaces_invitation(self, email: str) -> bool:
+        """Indica si invitar ese correo sustituye una invitación anterior.
+
+        Cuenta la pendiente (aunque haya vencido) y la cancelada que aún no vence, para que
+        cancelar y volver a crear no evite el permiso de reenvío.
+        """
+        now = self._clock.now()
+        for item in await self._repo.list_invitations_for_email(email.strip().lower()):
+            if item.accepted_at is not None:
+                break
+            if item.revoked_at is None or item.expires_at > now:
+                return True
+        return False
+
     async def invite_linked_user(
         self, *, account_id: str, email: str, created_by: str
     ) -> tuple[InvitationRecord, str]:

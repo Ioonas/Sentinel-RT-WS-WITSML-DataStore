@@ -128,7 +128,7 @@ export default function AccessPage() {
             <Skeleton rows={3} label="Cargando accesos" />
           ) : (
             <div className={styles.tableWrap}>
-              <table className={[styles.table, views.fixedTable].join(" ")}>
+              <table className={[styles.table, views.fixedTable, views.wrapText].join(" ")}>
                 <colgroup>
                   <col style={{ width: "32%" }} />
                   <col style={{ width: "22%" }} />

@@ -3,6 +3,8 @@
   inset: 0;
   background: var(--color-overlay);
   display: grid;
+  /* La columna no crece con el contenido: un texto largo no saca el diálogo de la pantalla. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 16px;
   z-index: 50;
@@ -16,6 +18,8 @@
   border-radius: 8px;
   padding: 20px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 12px;
 }
 
@@ -43,6 +47,7 @@
 .actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
 }
@@ -55,5 +60,6 @@
 
 .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }

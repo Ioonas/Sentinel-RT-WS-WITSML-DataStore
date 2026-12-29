@@ -91,6 +91,11 @@ type CreatedAccount = {
   credential: CredentialView;
 };
 
+// Límite de la credencial propia: el par nombre:credencial debe caber en 57 bytes (ver service.py).
+function ownCredentialMax(name: string): number {
+  return Math.max(0, 56 - name.length);
+}
+
 function conversionNotice(changed: number): string | null {
   if (changed === 0) return null;
   return changed === 1
@@ -138,10 +143,10 @@ export default function ServiceAccountsPage() {
   const [rotateError, setRotateError] = useState<string | null>(null);
   const { runWithReauth } = useReauth();
   const session = useSession();
-  // Para saber si se puede reenviar la invitación de un lector vinculado.
+  // Para saber si se puede invitar a un lector vinculado y reenviar su invitación.
   const roles = useApiQuery<RoleView[]>("/roles");
-  const canResendWeb =
-    can(session, "admin.invitations.resend") && canAssignRole(session, roles.data, "lector_vinculado");
+  const canInviteWeb = canAssignRole(session, roles.data, "lector_vinculado");
+  const canResendWeb = can(session, "admin.invitations.resend") && canInviteWeb;
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [editing, setEditing] = useState<ServiceAccountView | null>(null);
@@ -542,7 +547,7 @@ export default function ServiceAccountsPage() {
                 <p className={styles.faint}>Cargando…</p>
               ) : webInvitations.length > 0 ? (
                 <div className={styles.tableWrap}>
-                  <table className={styles.table}>
+                  <table className={[styles.table, styles.stackRows].join(" ")}>
                     <tbody>
                       {webInvitations.map((item) => {
                         const expired = new Date(item.expires_at).getTime() < Date.now();
@@ -587,7 +592,7 @@ export default function ServiceAccountsPage() {
                 <p className={styles.faint}>Cargando…</p>
               ) : webUsers.length > 0 ? (
                 <div className={styles.tableWrap}>
-                  <table className={styles.table}>
+                  <table className={[styles.table, styles.stackRows].join(" ")}>
                     <tbody>
                       {webUsers.map((user) => (
                         <tr key={user.id}>
@@ -613,27 +618,35 @@ export default function ServiceAccountsPage() {
               )}
             </div>
             <form className={dialogStyles.form} onSubmit={inviteWebAccess}>
-              <Field
-                label="Correo de la persona"
-                htmlFor="web-access-email"
-                hint="Recibe una invitación que vence en 72 horas."
-              >
-                <Input
-                  id="web-access-email"
-                  type="email"
-                  required
-                  data-initial-focus
-                  value={webEmail}
-                  onChange={(event) => setWebEmail(event.target.value)}
-                />
-              </Field>
+              {canInviteWeb ? (
+                <Field
+                  label="Correo de la persona"
+                  htmlFor="web-access-email"
+                  hint="Recibe una invitación que vence en 72 horas."
+                >
+                  <Input
+                    id="web-access-email"
+                    type="email"
+                    required
+                    data-initial-focus
+                    value={webEmail}
+                    onChange={(event) => setWebEmail(event.target.value)}
+                  />
+                </Field>
+              ) : (
+                <p className={styles.faint}>
+                  Invitar a una persona requiere tener todos los permisos del lector vinculado.
+                </p>
+              )}
               <div className={dialogStyles.actions}>
                 <Button variant="ghost" disabled={webBusy} onClick={closeWebAccess}>
                   Cerrar
                 </Button>
-                <Button type="submit" variant="primary" disabled={webBusy || !webEmail.trim()}>
-                  {webBusy ? "Enviando…" : "Invitar"}
-                </Button>
+                {canInviteWeb ? (
+                  <Button type="submit" variant="primary" disabled={webBusy || !webEmail.trim()}>
+                    {webBusy ? "Enviando…" : "Invitar"}
+                  </Button>
+                ) : null}
               </div>
             </form>
           </ModalDialog>
@@ -676,14 +689,15 @@ export default function ServiceAccountsPage() {
             <Field
               label="Credencial propia (opcional)"
               htmlFor="rotate-credential"
-              hint={`15 caracteres mínimo; letras, números, punto, guion y guion bajo. Máximo ${Math.max(0, 56 - rotating.name.length)} para este nombre.`}
+              hint={ownCredentialMax(rotating.name) >= 15 ? `15 caracteres mínimo; letras, números, punto, guion y guion bajo. Máximo ${ownCredentialMax(rotating.name)} para este nombre.` : "Con este nombre no cabe una credencial propia: el servidor generará una."}
             >
               <PasswordInput
                 id="rotate-credential"
                 data-initial-focus=""
                 autoComplete="new-password"
                 minLength={15}
-                maxLength={Math.max(0, 56 - rotating.name.length)}
+                maxLength={ownCredentialMax(rotating.name)}
+                disabled={ownCredentialMax(rotating.name) < 15}
                 pattern="[A-Za-z0-9._\-]*"
                 value={rotateCredential}
                 onChange={(event) => setRotateCredential(event.target.value)}
