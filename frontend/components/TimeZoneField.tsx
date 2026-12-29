@@ -103,6 +103,8 @@ export function TimeZoneField({
                 aria-selected={zone.value === current}
                 data-current={index === active || undefined}
                 className={styles.option}
+                // El tooltip muestra las ciudades completas de la zona.
+                title={zone.places}
                 // mousedown evita que el blur cierre la lista antes de elegir.
                 onMouseDown={(event) => {
                   event.preventDefault();
@@ -111,7 +113,7 @@ export function TimeZoneField({
                 onMouseEnter={() => setActive(index)}
               >
                 <span className={styles.offset}>{zone.value}</span>
-                <span className={styles.places}>{zone.places}</span>
+                <span className={styles.name}>{zone.short}</span>
                 <span className={styles.abbr}>{zone.abbreviation}</span>
               </li>
             ))

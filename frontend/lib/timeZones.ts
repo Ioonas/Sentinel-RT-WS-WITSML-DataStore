@@ -5,27 +5,30 @@
  */
 export type TimeZoneOption = {
   value: string;
+  /** Nombre corto que se muestra en la lista. */
+  short: string;
+  /** Ciudades completas de la zona; se muestran al pasar el cursor y se usan al buscar. */
   places: string;
   abbreviation: string;
 };
 
 export const TIME_ZONES: readonly TimeZoneOption[] = [
-  { value: "Z", places: "Tiempo universal coordinado (UTC)", abbreviation: "UTC" },
-  { value: "-08:00", places: "Tijuana, Los Ángeles, Vancouver", abbreviation: "PST" },
-  { value: "-07:00", places: "Phoenix, Hermosillo, Denver", abbreviation: "MST" },
-  { value: "-06:00", places: "Ciudad de México, Monterrey, Chicago", abbreviation: "CST" },
-  { value: "-05:00", places: "Bogotá, Lima, Nueva York", abbreviation: "EST" },
-  { value: "-04:00", places: "Caracas, La Paz, Santo Domingo", abbreviation: "AST" },
-  { value: "-03:00", places: "Buenos Aires, São Paulo, Montevideo", abbreviation: "ART" },
-  { value: "+00:00", places: "Londres, Lisboa, Dakar", abbreviation: "GMT" },
-  { value: "+01:00", places: "Madrid, París, Berlín", abbreviation: "CET" },
-  { value: "+02:00", places: "El Cairo, Atenas, Johannesburgo", abbreviation: "EET" },
-  { value: "+03:00", places: "Moscú, Estambul, Riad", abbreviation: "MSK" },
-  { value: "+04:00", places: "Dubái, Bakú", abbreviation: "GST" },
-  { value: "+05:30", places: "Nueva Delhi, Mumbai", abbreviation: "IST" },
-  { value: "+08:00", places: "Pekín, Singapur, Perth", abbreviation: "CST" },
-  { value: "+09:00", places: "Tokio, Seúl", abbreviation: "JST" },
-  { value: "+10:00", places: "Brisbane, Port Moresby", abbreviation: "AEST" },
+  { value: "Z", short: "UTC", places: "Tiempo universal coordinado (UTC)", abbreviation: "UTC" },
+  { value: "-08:00", short: "Tijuana", places: "Tijuana, Los Ángeles, Vancouver", abbreviation: "PST" },
+  { value: "-07:00", short: "Phoenix", places: "Phoenix, Hermosillo, Denver", abbreviation: "MST" },
+  { value: "-06:00", short: "Ciudad de México", places: "Ciudad de México, Monterrey, Chicago", abbreviation: "CST" },
+  { value: "-05:00", short: "Bogotá", places: "Bogotá, Lima, Nueva York", abbreviation: "EST" },
+  { value: "-04:00", short: "Caracas", places: "Caracas, La Paz, Santo Domingo", abbreviation: "AST" },
+  { value: "-03:00", short: "Buenos Aires", places: "Buenos Aires, São Paulo, Montevideo", abbreviation: "ART" },
+  { value: "+00:00", short: "Londres", places: "Londres, Lisboa, Dakar", abbreviation: "GMT" },
+  { value: "+01:00", short: "Madrid", places: "Madrid, París, Berlín", abbreviation: "CET" },
+  { value: "+02:00", short: "El Cairo", places: "El Cairo, Atenas, Johannesburgo", abbreviation: "EET" },
+  { value: "+03:00", short: "Moscú", places: "Moscú, Estambul, Riad", abbreviation: "MSK" },
+  { value: "+04:00", short: "Dubái", places: "Dubái, Bakú", abbreviation: "GST" },
+  { value: "+05:30", short: "Nueva Delhi", places: "Nueva Delhi, Mumbai", abbreviation: "IST" },
+  { value: "+08:00", short: "Pekín", places: "Pekín, Singapur, Perth", abbreviation: "CST" },
+  { value: "+09:00", short: "Tokio", places: "Tokio, Seúl", abbreviation: "JST" },
+  { value: "+10:00", short: "Brisbane", places: "Brisbane, Port Moresby", abbreviation: "AEST" },
 ];
 
 /** Texto sin acentos ni mayúsculas, para comparar lo que escribe la persona. */
