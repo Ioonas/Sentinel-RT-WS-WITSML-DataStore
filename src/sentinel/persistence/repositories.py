@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1667,6 +1667,7 @@ def _mail_job(row: MailOutboxRow) -> MailJob:
         next_attempt_at=row.next_attempt_at,
         last_error=row.last_error,
         created_at=row.created_at,
+        locked_until=row.locked_until,
     )
 
 
@@ -1686,60 +1687,86 @@ class SqlAlchemyMailOutbox:
                 attempts=job.attempts,
                 next_attempt_at=job.next_attempt_at,
                 created_at=job.created_at,
+                locked_until=job.locked_until,
             )
         )
         await self._session.flush()
 
-    async def claim_pending(self, now: datetime, limit: int = 10) -> list[MailJob]:
+    async def claim_pending(
+        self,
+        now: datetime,
+        *,
+        limit: int,
+        lease: timedelta,
+        max_attempts: int,
+    ) -> list[MailJob]:
+        """Reclama envíos pendientes o con arrendamiento vencido y los marca "sending".
+
+        Un envío "sending" cuyo arrendamiento venció (proceso caído o transacción
+        perdida) vuelve a tomarse. Si ya agotó sus intentos pasa a "failed" sin
+        reenviarse. La reclamación se confirma antes de cualquier envío SMTP.
+        """
         stmt = (
             select(MailOutboxRow)
             .where(
-                MailOutboxRow.status == "pending",
                 or_(
-                    MailOutboxRow.next_attempt_at.is_(None),
-                    MailOutboxRow.next_attempt_at <= now,
-                ),
+                    and_(
+                        MailOutboxRow.status == "pending",
+                        or_(
+                            MailOutboxRow.next_attempt_at.is_(None),
+                            MailOutboxRow.next_attempt_at <= now,
+                        ),
+                    ),
+                    and_(
+                        MailOutboxRow.status == "sending",
+                        or_(
+                            MailOutboxRow.locked_until.is_(None),
+                            MailOutboxRow.locked_until < now,
+                        ),
+                    ),
+                )
             )
             .order_by(MailOutboxRow.created_at)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
         rows = (await self._session.scalars(stmt)).all()
+        claimed: list[MailOutboxRow] = []
         for row in rows:
+            if row.status == "sending" and row.attempts >= max_attempts:
+                row.status = "failed"
+                row.locked_until = None
+                row.last_error = "lease_expired"
+                continue
             row.status = "sending"
             row.attempts += 1
+            row.locked_until = now + lease
+            claimed.append(row)
         await self._session.flush()
-        return [
-            MailJob(
-                id=row.id,
-                kind=row.kind,
-                recipient=row.recipient,
-                subject=row.subject,
-                body=row.body,
-                status=row.status,
-                attempts=row.attempts,
-                next_attempt_at=row.next_attempt_at,
-                last_error=row.last_error,
-                created_at=row.created_at,
-            )
-            for row in rows
-        ]
+        return [_mail_job(row) for row in claimed]
 
     async def mark_sent(self, job_id: str, sent_at: datetime) -> None:
         await self._session.execute(
             update(MailOutboxRow)
             .where(MailOutboxRow.id == job_id)
-            .values(status="sent", sent_at=sent_at, last_error=None)
+            .values(status="sent", sent_at=sent_at, last_error=None, locked_until=None)
         )
 
     async def mark_failed(
-        self, job_id: str, error: str, next_attempt_at: datetime, max_attempts: int = 5
+        self,
+        job_id: str,
+        error: str,
+        next_attempt_at: datetime,
+        max_attempts: int = 5,
+        *,
+        permanent: bool = False,
     ) -> None:
         row = await self._session.get(MailOutboxRow, job_id)
         if row is None:
             return
         row.last_error = error[:2000]
-        if row.attempts >= max_attempts:
+        row.locked_until = None
+        if permanent or row.attempts >= max_attempts:
             row.status = "failed"
         else:
             row.status = "pending"

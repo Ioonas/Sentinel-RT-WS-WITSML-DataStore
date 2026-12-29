@@ -358,4 +358,6 @@ class MailOutboxRow(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Arrendamiento del envío en curso: si vence, otro ciclo puede reclamar la fila.
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (Index("ix_mail_pending", "status", "next_attempt_at"),)

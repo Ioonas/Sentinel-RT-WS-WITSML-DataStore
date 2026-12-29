@@ -131,6 +131,7 @@ class MailJob:
     next_attempt_at: datetime | None = None
     last_error: str | None = None
     created_at: datetime | None = None
+    locked_until: datetime | None = None
 
 
 class MailKind(StrEnum):

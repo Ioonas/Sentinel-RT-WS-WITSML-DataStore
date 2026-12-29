@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from sentinel.audit_config.domain import (
@@ -71,7 +71,9 @@ class AuditRepositoryPort(Protocol):
 class MailOutboxPort(Protocol):
     async def enqueue(self, job: MailJob) -> None: ...
 
-    async def claim_pending(self, now: datetime, limit: int = 10) -> list[MailJob]: ...
+    async def claim_pending(
+        self, now: datetime, *, limit: int, lease: timedelta, max_attempts: int
+    ) -> list[MailJob]: ...
 
     async def mark_sent(self, job_id: str, sent_at: datetime) -> None: ...
 
