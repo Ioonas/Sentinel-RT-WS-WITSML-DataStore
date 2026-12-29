@@ -1,4 +1,5 @@
-import { permissionLabel } from "@/lib/permissions";
+import { can, canAssignRole, permissionLabel } from "@/lib/permissions";
+import { useSession } from "@/components/SessionGate";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@/components/navigation";
 import { Alert, Button, Field, Input, PageHeader, Select, Spinner, StatusBadge } from "@/components/ui";
@@ -54,6 +55,8 @@ const INVITATION_EXPIRED = (expiresAt: string) => new Date(expiresAt).getTime() 
 
 export default function AdminUsersPage() {
   const { runWithReauth } = useReauth();
+  const session = useSession();
+  const canResend = can(session, "admin.invitations.resend");
   const users = useApiQuery<UserView[]>("/admin-users");
   const permissions = useApiQuery<PermissionView[]>("/permissions");
   // Para explicar qué puede hacer cada rol al invitar; si no se puede leer, basta la descripción.
@@ -113,7 +116,12 @@ export default function AdminUsersPage() {
   const inviteStageIndex = Math.min(inviteStage, inviteLastStage);
   const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser;
   // Enviar exige una elección real: el rol predeterminado no basta si la etapa Rol es la última.
-  const inviteReadyToSend = inviteRole === "administrador" ? !missingDelegation : inviteRoleTouched;
+  const inviteRoleAllowed = canAssignRole(session, roles.data, inviteRole);
+  const inviteReadyToSend =
+    inviteRoleAllowed && (inviteRole === "administrador" ? !missingDelegation : inviteRoleTouched);
+  // Con una invitación pendiente al mismo correo y rol se reenvía, si se tiene ese permiso.
+  const willResend =
+    canResend && pendingForEmail?.role === inviteRole && inviteRole !== "administrador";
 
   function rolePermissions(role: string): string[] {
     return roles.data?.find((item) => item.name === role)?.permissions ?? [];
@@ -125,7 +133,7 @@ export default function AdminUsersPage() {
     if (inviteStageIndex < inviteLastStage) {
       // Cada etapa avanza solo cuando el usuario la completó; el rol preseleccionado no cuenta.
       if (inviteStageIndex === 0 && !inviteEmailOk) return;
-      if (inviteStageIndex === 1 && !inviteRoleTouched) return;
+      if (inviteStageIndex === 1 && (!inviteRoleTouched || !inviteRoleAllowed)) return;
       setInviteStage(inviteStageIndex + 1);
       return;
     }
@@ -142,11 +150,10 @@ export default function AdminUsersPage() {
     setInviteError(null);
     setInvitation(null);
     try {
-      // Con una invitación pendiente al mismo correo se reenvía (enlace nuevo, el anterior deja de
-      // servir) si el rol es el mismo; si cambia, se anula la anterior y se envía una nueva.
-      const sameRole = pendingForEmail?.role === inviteRole && inviteRole !== "administrador";
+      // Reenviar crea un enlace nuevo y anula el anterior; en otro caso se anula la pendiente y
+      // se envía una nueva.
       const result = await runWithReauth(async () => {
-        if (pendingForEmail && sameRole) {
+        if (pendingForEmail && willResend) {
           return api<InvitationView>(`/invitations/${pendingForEmail.id}/resend`, { method: "POST" });
         }
         if (pendingForEmail) {
@@ -366,6 +373,13 @@ export default function AdminUsersPage() {
     }
   }
 
+  // Con la API caída las dos listas fallan con el mismo mensaje: basta la alerta de arriba.
+  // La tabla de invitaciones sigue diciendo que no se pudo cargar.
+  const invitationsError =
+    pendingInvitations.error && pendingInvitations.error.message !== users.error?.message
+      ? pendingInvitations.error
+      : null;
+
   const otherSessions = (userSessions.data ?? []).filter((item) => !item.current);
 
   return (
@@ -506,8 +520,8 @@ export default function AdminUsersPage() {
             </Button>
           </div>
           {invitationActionError ? <Alert>{invitationActionError}</Alert> : null}
-          {pendingInvitations.error ? (
-            <Alert>{pendingInvitations.error.message}</Alert>
+          {invitationsError ? (
+            <Alert>{invitationsError.message}</Alert>
           ) : (
             <div className={styles.tableWrap}>
               <table className={[styles.table, views.fixedTable, views.pairedCards].join(" ")}>
@@ -556,11 +570,15 @@ export default function AdminUsersPage() {
                               <ActionMenu
                                 subject={item.email}
                                 items={[
-                                  {
-                                    label: "Reenviar",
-                                    disabled: actingInvitationId !== null,
-                                    onSelect: () => void resendInvitation(item),
-                                  },
+                                  ...(canResend && canAssignRole(session, roles.data, item.role)
+                                    ? [
+                                        {
+                                          label: "Reenviar",
+                                          disabled: actingInvitationId !== null,
+                                          onSelect: () => void resendInvitation(item),
+                                        },
+                                      ]
+                                    : []),
                                   {
                                     label: "Cancelar invitación",
                                     danger: true,
@@ -637,7 +655,7 @@ export default function AdminUsersPage() {
               <span id="invite-email-note" className={views.fieldNote}>
                 Ya tiene una invitación pendiente como {roleLabel(pendingForEmail.role)}, vence{" "}
                 {formatDateTime(pendingForEmail.expires_at)}.{" "}
-                {pendingForEmail.role === inviteRole && inviteRole !== "administrador"
+                {willResend
                   ? "Se le reenviará con un enlace nuevo."
                   : "Se anulará y se enviará una nueva con el rol elegido."}
               </span>
@@ -664,6 +682,7 @@ export default function AdminUsersPage() {
                       name="invite-role"
                       value={item.value}
                       checked={inviteRole === item.value}
+                      disabled={!canAssignRole(session, roles.data, item.value)}
                       onChange={() => {
                         setInviteRole(item.value);
                         setInviteRoleTouched(true);
@@ -701,7 +720,7 @@ export default function AdminUsersPage() {
               <div>
                 <span className={styles.groupLabel}>Permisos que se le delegan</span>
                 <PermissionChecks
-                  options={permissionNames}
+                  options={permissionNames.filter((name) => can(session, name))}
                   selected={invitePermissions}
                   onChange={setInvitePermissions}
                 />
@@ -726,7 +745,7 @@ export default function AdminUsersPage() {
               >
                 {inviteBusy
                   ? "Enviando…"
-                  : pendingForEmail && pendingForEmail.role === inviteRole && inviteRole !== "administrador"
+                  : willResend
                     ? "Reenviar invitación"
                     : "Enviar invitación"}
               </Button>
@@ -748,7 +767,7 @@ export default function AdminUsersPage() {
             {selected.display_name}
           </h2>
           <p className={dialogStyles.text}>
-            {selected.email}. Cambiar el rol o el estado pide confirmar su identidad y queda en auditoría.
+            {selected.email}. Cambiar el rol o los permisos pide confirmar su identidad; todo cambio queda en auditoría.
           </p>
           {editError ? <Alert>{editError}</Alert> : null}
           <form className={dialogStyles.form} onSubmit={save}>
@@ -782,7 +801,11 @@ export default function AdminUsersPage() {
               >
                 {editRole === LINKED_ROLE.value ? <option value={LINKED_ROLE.value}>{LINKED_ROLE.label}</option> : null}
                 {HUMAN_ROLES.map((item) => (
-                  <option key={item.value} value={item.value}>
+                  <option
+                    key={item.value}
+                    value={item.value}
+                    disabled={item.value !== selected.role && !canAssignRole(session, roles.data, item.value)}
+                  >
                     {item.label}
                   </option>
                 ))}

@@ -544,3 +544,78 @@ describe("confirmaciones y errores de carga", () => {
     });
   }
 });
+
+describe("estados vacíos, errores y permisos", () => {
+  const fail500 = (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+
+  test("Objetos: el vacío por filtro ofrece «Quitar filtros» y los limpia todos", async () => {
+    const { context, page } = await loggedInContext();
+    const remove = page.getByRole("button", { name: "Quitar filtros" });
+    await page.goto("/admin/objects");
+    await page.waitForLoadState("networkidle");
+    assert.equal(await remove.count(), 0, "sin filtros no hay botón");
+
+    await page.goto("/admin/objects?type=log&q=no-existe-e2e&owner=none&growing=true&well=w-e2e&wellbore=wb-e2e");
+    await remove.click({ timeout: 5_000 });
+    await page.waitForURL((url) => url.pathname === "/admin/objects" && url.search === "", { timeout: 5_000 });
+    assert.equal(await page.getByRole("searchbox").inputValue(), "");
+    await remove.waitFor({ state: "detached" });
+    // La búsqueda se aplica con retraso: los filtros no deben reaparecer después.
+    await page.waitForTimeout(700);
+    assert.equal(new URL(page.url()).search, "");
+    await context.close();
+  });
+
+  test("Usuarios: con la API caída hay una sola alerta en móvil", async () => {
+    const { context, page } = await loggedInContext();
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const pattern of ["**/admin-api/v1/admin-users", "**/admin-api/v1/invitations"]) {
+      await page.route(pattern, fail500);
+    }
+    await page.goto("/admin/admin-users");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("alert").first().waitFor({ timeout: 5_000 });
+    assert.equal(await page.getByRole("alert").count(), 1);
+
+    // Si solo fallan las invitaciones, el error se sigue mostrando.
+    await page.unroute("**/admin-api/v1/admin-users");
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("alert").first().waitFor({ timeout: 5_000 });
+    assert.equal(await page.getByRole("alert").count(), 1);
+    await context.close();
+  });
+
+  test("Usuarios: un operador ve el aviso de falta de permiso en el Resumen", async () => {
+    const admin = await loggedInContext();
+    const email = `operador-${Date.now()}@example.com`;
+    const password = "Clave-Operativa-2026";
+    const csrf = (await admin.context.cookies()).find((cookie) => cookie.name === "sentinel_csrf").value;
+    const invited = await admin.context.request.post(`${BASE}/admin-api/v1/invitations`, {
+      data: { email, role: "operador" },
+      headers: { "x-csrf-token": csrf },
+    });
+    assert.equal(invited.status(), 201, await invited.text());
+    const { token } = await invited.json();
+    await admin.context.close();
+
+    const context = await browser.newContext({ baseURL: BASE });
+    const accepted = await context.request.post(`${BASE}/admin-api/v1/invitations/accept`, {
+      data: { token, password, display_name: "Operador E2E" },
+    });
+    assert.ok(accepted.ok(), await accepted.text());
+    const page = await context.newPage();
+    await page.goto("/admin/login?next=%2Fadmin%2Fadmin-users");
+    await page.getByLabel("Correo").fill(email);
+    await page.getByLabel("Contraseña").and(page.locator("input")).fill(password);
+    await page.getByRole("button", { name: "Iniciar sesión" }).click();
+
+    await page.waitForURL((url) => url.pathname === "/admin/overview", { timeout: 10_000 });
+    const notice = page.getByText("No tiene permiso para ver Usuarios.");
+    await notice.waitFor({ timeout: 5_000 });
+    await page.getByRole("button", { name: "Cerrar aviso" }).click();
+    await notice.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).search, "");
+    await context.close();
+  });
+});

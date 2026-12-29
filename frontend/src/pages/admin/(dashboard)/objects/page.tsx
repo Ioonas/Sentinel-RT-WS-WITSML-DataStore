@@ -102,8 +102,10 @@ export default function ObjectsPage() {
     if (text.trim() === q) return;
     const timer = window.setTimeout(() => update({ q: text.trim() }), 300);
     return () => window.clearTimeout(timer);
+    // Con `params`, un cambio de filtros cancela la espera anterior: si no, al vaciar la búsqueda
+    // la espera escribía de nuevo los filtros que se acababan de quitar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
+  }, [text, params]);
 
   const queryPath = useMemo(() => {
     const search = new URLSearchParams({
@@ -178,6 +180,11 @@ export default function ObjectsPage() {
   }
 
   const hasFilters = FILTER_KEYS.some((key) => key !== "type" && params.get(key)) || type !== "all";
+  function clearFilters() {
+    setText("");
+    update({ type: null, q: null, owner: null, well: null, wellbore: null, growing: null });
+  }
+
   // Filtros de lista que no son la búsqueda ni el tipo: en móvil se pliegan tras un botón.
   const listFilters = ["owner", "well", "wellbore", "growing"].filter((key) => params.get(key)).length;
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -426,17 +433,7 @@ export default function ObjectsPage() {
             <Button
               variant="ghost"
               className={css.clear}
-              onClick={() => {
-                setText("");
-                update({
-                  type: null,
-                  q: null,
-                  owner: null,
-                  well: null,
-                  wellbore: null,
-                  growing: null,
-                });
-              }}
+              onClick={clearFilters}
             >
               Limpiar filtros
             </Button>
@@ -569,11 +566,18 @@ export default function ObjectsPage() {
                   query={results}
                   onRetry={results.reload}
                   empty={
-                    hasFilters
-                      ? "Ningún objeto coincide con estos filtros."
-                      : canWrite
+                    hasFilters ? (
+                      <>
+                        Ningún objeto coincide con estos filtros.{" "}
+                        <Button variant="ghost" size="sm" onClick={clearFilters}>
+                          Quitar filtros
+                        </Button>
+                      </>
+                    ) : canWrite
                         ? "Todavía no hay objetos. Cree un pozo o espere a que una cuenta los envíe por WITSML."
-                        : "Todavía no hay objetos."
+                        : (
+                      "Todavía no hay objetos."
+                    )
                   }
                 />
               )}

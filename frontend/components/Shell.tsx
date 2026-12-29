@@ -86,7 +86,10 @@ export function Shell({ children }: { children: ReactNode }) {
     if (!session) return;
     const isSection = NAV.some((item) => item.href === pathname);
     if (isSection && !allowedHrefs.has(pathname)) {
-      router.replace(items[0]?.href ?? "/admin/profile");
+      const target = items[0]?.href ?? "/admin/profile";
+      // Resumen explica por qué no se abrió Usuarios.
+      const denied = pathname === "/admin/admin-users" && target === "/admin/overview";
+      router.replace(denied ? `${target}?denied=admin-users` : target);
     }
   }, [session, pathname, router]);
 

@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { Link } from "@/components/navigation";
 import { Alert, Button, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { Section } from "@/components/dashboard";
@@ -38,6 +39,10 @@ function overallText(status: string | undefined): string {
 
 export default function OverviewPage() {
   const profile = useApiQuery<SessionView>("/profile");
+  const [params, setParams] = useSearchParams();
+  // Llega desde Shell al redirigir; quien sí tiene el permiso no ve el aviso.
+  const deniedUsers =
+    params.get("denied") === "admin-users" && profile.data !== null && !can(profile.data, "admin.identities.write");
   const config = useApiQuery<ServerConfigView>("/server-config");
   // La salud exige admin.health.read; sin él no se pide ni se muestra.
   const canHealth = can(profile.data, "admin.health.read");
@@ -60,6 +65,15 @@ export default function OverviewPage() {
         title={user ? `Hola, ${user.display_name}` : "Resumen"}
         description="Estado del DataStore y lo último que pide atención."
       />
+
+      {deniedUsers ? (
+        <Alert tone="warn">
+          No tiene permiso para ver Usuarios.{" "}
+          <Button variant="ghost" size="sm" onClick={() => setParams({}, { replace: true })}>
+            Cerrar aviso
+          </Button>
+        </Alert>
+      ) : null}
 
       {config.error ? <Alert>{config.error.message}</Alert> : null}
 

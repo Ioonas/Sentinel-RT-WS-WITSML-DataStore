@@ -43,20 +43,21 @@ async def clock_client() -> AsyncIterator[tuple[AsyncClient, FixedClock]]:
 async def test_sensitive_operation_requires_recent_reauthentication(clock_client) -> None:
     client, clock = clock_client
     csrf = client.cookies.get("sentinel_csrf") or ""
-    user_id = (await client.get("/admin-api/v1/admin-users")).json()[0]["id"]
-    body = {"display_name": "Administrador revisado"}
+    # Invitar asigna un rol; editar solo el nombre ya no pide reautenticación.
+    url = "/admin-api/v1/invitations"
+    body = {"email": "otra@example.com", "role": "auditor"}
 
     # Recién autenticado: la operación sensible se permite.
     assert (
-        await client.patch(
-            f"/admin-api/v1/admin-users/{user_id}", headers={"x-csrf-token": csrf}, json=body
+        await client.post(
+            url, headers={"x-csrf-token": csrf}, json=body
         )
-    ).status_code == 200
+    ).status_code == 201
 
     # Pasados 15 minutos la ventana vence y el servidor exige reautenticación.
     clock.advance(15 * 60 + 1)
-    expired = await client.patch(
-        f"/admin-api/v1/admin-users/{user_id}", headers={"x-csrf-token": csrf}, json=body
+    expired = await client.post(
+        url, headers={"x-csrf-token": csrf}, json=body
     )
     assert expired.status_code == 403
     assert expired.json()["error"] == "reauth_required"
@@ -68,8 +69,8 @@ async def test_sensitive_operation_requires_recent_reauthentication(clock_client
         json={"password": "x-incorrecta"},
     )
     assert wrong.status_code == 401
-    still_expired = await client.patch(
-        f"/admin-api/v1/admin-users/{user_id}", headers={"x-csrf-token": csrf}, json=body
+    still_expired = await client.post(
+        url, headers={"x-csrf-token": csrf}, json=body
     )
     assert still_expired.json()["error"] == "reauth_required"
 
@@ -81,7 +82,7 @@ async def test_sensitive_operation_requires_recent_reauthentication(clock_client
     )
     assert ok.status_code == 204
     assert (
-        await client.patch(
-            f"/admin-api/v1/admin-users/{user_id}", headers={"x-csrf-token": csrf}, json=body
+        await client.post(
+            url, headers={"x-csrf-token": csrf}, json=body
         )
-    ).status_code == 200
+    ).status_code == 201

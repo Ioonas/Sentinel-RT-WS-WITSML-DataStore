@@ -32,6 +32,8 @@ import { StageFlow } from "@/components/StageFlow";
 import { ModalDialog } from "@/components/Dialog";
 import { DeleteServiceAccountDialog } from "./DeleteServiceAccountDialog";
 import { useReauth } from "@/components/Reauth";
+import { useSession } from "@/components/SessionGate";
+import { canAssignRole, can } from "@/lib/permissions";
 import dialogStyles from "@/components/Dialog.module.css";
 import {
   ApiError,
@@ -45,6 +47,7 @@ import {
   type WebAccessInvitationView,
   type WebAccessListView,
   type WebAccessUserView,
+  type RoleView,
 } from "@/lib/api";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
@@ -134,6 +137,11 @@ export default function ServiceAccountsPage() {
   const [rotateBusy, setRotateBusy] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
   const { runWithReauth } = useReauth();
+  const session = useSession();
+  // Para saber si se puede reenviar la invitación de un lector vinculado.
+  const roles = useApiQuery<RoleView[]>("/roles");
+  const canResendWeb =
+    can(session, "admin.invitations.resend") && canAssignRole(session, roles.data, "lector_vinculado");
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [editing, setEditing] = useState<ServiceAccountView | null>(null);
@@ -550,9 +558,11 @@ export default function ServiceAccountsPage() {
                             <td className={styles.faint}>Vence {formatDateTime(item.expires_at)}</td>
                             <td>
                               <div className={styles.actions}>
-                                <Button size="sm" disabled={webBusy} onClick={() => void resendWebInvitation(item)}>
-                                  Reenviar
-                                </Button>
+                                {canResendWeb ? (
+                                  <Button size="sm" disabled={webBusy} onClick={() => void resendWebInvitation(item)}>
+                                    Reenviar
+                                  </Button>
+                                ) : null}
                                 <Button
                                   size="sm"
                                   variant="danger"

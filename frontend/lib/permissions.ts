@@ -1,4 +1,4 @@
-import type { SessionView } from "./api";
+import type { RoleView, SessionView } from "./api";
 
 /**
  * Nombres sencillos y descripciones de los permisos administrativos.
@@ -15,6 +15,10 @@ const PERMISSION_INFO: Record<string, PermissionInfo> = {
     label: "Gestionar usuarios y cuentas de servicio",
     description:
       "Invitar, editar, deshabilitar y revisar usuarios; crear, rotar, archivar y cerrar sesiones de cuentas de servicio.",
+  },
+  "admin.invitations.resend": {
+    label: "Reenviar invitaciones",
+    description: "Enviar un enlace nuevo de una invitación pendiente; el anterior deja de servir.",
   },
   "admin.audit.read": {
     label: "Ver auditoría",
@@ -70,4 +74,17 @@ export function permissionLabel(name: string): string {
 export function can(session: SessionView | null | undefined, permission: string): boolean {
   if (!session) return false;
   return session.is_superadmin || session.permissions.includes(permission);
+}
+
+/**
+ * Un rol solo se asigna (o su invitación se reenvía) si se tienen todos sus permisos. Si la
+ * lista de roles no está disponible se ofrece igual y el servidor decide.
+ */
+export function canAssignRole(
+  session: SessionView | null | undefined,
+  roles: RoleView[] | null | undefined,
+  role: string,
+): boolean {
+  const needed = roles?.find((item) => item.name === role)?.permissions ?? [];
+  return needed.every((permission) => can(session, permission));
 }

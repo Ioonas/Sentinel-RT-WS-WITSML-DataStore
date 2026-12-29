@@ -88,10 +88,16 @@ from sentinel.identity_access.domain import (
     AdminPermission,
     Grant,
     HumanRole,
+    permissions_for_role,
 )
 from sentinel.identity_access.ports import AdminUserRecord, ServiceAccountRecord
 from sentinel.identity_access.service import ARCHIVE_GRACE, session_reference
-from sentinel.shared.errors import AuthenticationError, ConflictError, ValidationError
+from sentinel.shared.errors import (
+    AuthenticationError,
+    ConflictError,
+    PermissionDenied,
+    ValidationError,
+)
 
 router = APIRouter(tags=["Administración"])
 
@@ -372,7 +378,7 @@ async def update_mail(
 
 @router.get("/server-config/services", response_model=list[ServiceStatusView])
 async def list_service_status(
-    _: AuthContext = Depends(get_auth),
+    _: AuthContext = Depends(require_permission(AdminPermission.HEALTH_READ)),
     services: RequestServices = Depends(get_services),
 ) -> list[ServiceStatusView]:
     records = await services.services.list_services()
@@ -381,7 +387,7 @@ async def list_service_status(
 
 @router.get("/server-config/resources", response_model=ServerResourcesView)
 async def server_resources(
-    _: AuthContext = Depends(get_auth),
+    _: AuthContext = Depends(require_permission(AdminPermission.HEALTH_READ)),
     services: RequestServices = Depends(get_services),
 ) -> ServerResourcesView:
     """Estado y consumo de cada servicio, del equipo y de PostgreSQL.
@@ -769,6 +775,48 @@ async def revoke_credential(
 # ----------------------------------------------------------------------
 # Usuarios administrativos e invitaciones
 # ----------------------------------------------------------------------
+def _guard_superadmin(auth: AuthContext, *roles: HumanRole | None) -> None:
+    """Solo un superadministrador asigna ese rol o modifica a quien ya lo tiene."""
+    if HumanRole.SUPERADMIN in roles:
+        require_superadmin(auth)
+
+
+async def _guard_superadmin_target(
+    services: RequestServices, auth: AuthContext, user_id: str
+) -> None:
+    target = await services.identities.get_admin_user(user_id)
+    _guard_superadmin(auth, target.role)
+
+
+def _guard_grant(auth: AuthContext, permissions: list[str] | None) -> None:
+    """Solo se conceden permisos que quien opera tiene (el superadministrador, todos)."""
+    if not all(auth.principal.has(permission) for permission in permissions or ()):
+        raise PermissionDenied("No puede conceder permisos que usted no tiene.")
+
+
+def _guard_role(auth: AuthContext, role: HumanRole) -> None:
+    """Solo se asigna un rol cuyos permisos quien opera tiene completos."""
+    _guard_grant(auth, sorted(permissions_for_role(role.value)))
+
+
+async def _guard_self_change(
+    services: RequestServices, auth: AuthContext, user_id: str, payload: AdminUserUpdate
+) -> None:
+    """Nadie cambia su propio rol, permisos ni estado; reenviar los actuales sí se admite."""
+    if user_id != auth.principal.id:
+        return
+    current = await services.identities.get_admin_user(user_id)
+    if (
+        (payload.role is not None and payload.role != current.role)
+        or (payload.enabled is not None and payload.enabled != current.enabled)
+        or (
+            payload.permissions is not None
+            and set(payload.permissions) != set(current.permissions)
+        )
+    ):
+        raise PermissionDenied("No puede cambiar su propio rol, permisos o estado.")
+
+
 @router.get("/admin-users", response_model=list[UserView])
 async def list_admin_users(
     _: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
@@ -791,11 +839,26 @@ async def update_admin_user(
     user_id: str,
     payload: AdminUserUpdate,
     request: Request,
-    auth: AuthContext = Depends(require_recent_auth),
-    _: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
-    __: AuthContext = Depends(require_csrf),
+    auth: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
+    _: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> UserView:
+    _guard_superadmin(auth, payload.role)
+    await _guard_superadmin_target(services, auth, user_id)
+    await _guard_self_change(services, auth, user_id, payload)
+    # La interfaz reenvía rol y permisos aunque no cambien: solo un cambio real de acceso
+    # exige reautenticación y tener lo que se concede. Nombre y estado no.
+    current = await services.identities.get_admin_user(user_id)
+    role_changes = payload.role is not None and payload.role != current.role
+    permissions_change = payload.permissions is not None and set(payload.permissions) != set(
+        current.permissions
+    )
+    access_changes = role_changes or permissions_change
+    if access_changes:
+        require_recent_auth(request, auth)
+        if role_changes:
+            _guard_role(auth, payload.role)
+        _guard_grant(auth, payload.permissions)
     user = await services.identities.update_admin_user(
         user_id,
         enabled=payload.enabled,
@@ -810,7 +873,11 @@ async def update_admin_user(
         correlation=correlation_id(request),
         object_type="admin_user",
         object_uid=user.id,
-        details={"enabled": user.enabled, "role": user.role.value},
+        details={
+            "enabled": user.enabled,
+            "role": user.role.value,
+            **({"reauthenticated": True} if access_changes else {}),
+        },
     )
     return user_view(user)
 
@@ -849,6 +916,7 @@ async def admin_revoke_user_session(
     services: RequestServices = Depends(get_services),
 ) -> Response:
     target = await services.identities.get_admin_user(user_id)
+    _guard_superadmin(auth, target.role)
     await services.identities.revoke_own_session(
         user_id=user_id,
         reference=reference,
@@ -876,6 +944,7 @@ async def delete_admin_user(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> Response:
+    await _guard_superadmin_target(services, auth, user_id)
     user = await services.identities.delete_admin_user(user_id, auth.principal.id)
     await services.mail.enqueue_account_deleted(user.email)
     await audit(
@@ -903,6 +972,7 @@ async def admin_reset_user_password(
         raise ConflictError(
             "Para cambiar su propia contraseña use la sección Mi cuenta."
         )
+    await _guard_superadmin_target(services, auth, user_id)
     # El enlace va por correo; nunca se devuelve ni se muestra en pantalla.
     # Se revisa el origen antes de crear el token: si falla, no queda un token sin enviar.
     services.mail.require_public_origin()
@@ -930,6 +1000,7 @@ async def admin_revoke_all_user_sessions(
     services: RequestServices = Depends(get_services),
 ) -> MessageView:
     target = await services.identities.get_admin_user(user_id)
+    _guard_superadmin(auth, target.role)
     # Conserva la sesión actual solo si el objetivo es quien opera; en otro caso no afecta.
     closed = await services.identities.revoke_other_own_sessions(
         user_id=user_id, current_token_hash=auth.session.token_hash
@@ -980,6 +1051,9 @@ async def create_invitation(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationView:
+    _guard_superadmin(auth, payload.role)
+    _guard_role(auth, payload.role)
+    _guard_grant(auth, payload.permissions)
     services.mail.require_public_origin()
     invitation, token = await services.identities.create_invitation(
         email=payload.email,
@@ -995,7 +1069,11 @@ async def create_invitation(
         correlation=correlation_id(request),
         object_type="invitation",
         object_uid=invitation.id,
-        details={"email": invitation.email, "role": invitation.role.value},
+        details={
+            "email": invitation.email,
+            "role": invitation.role.value,
+            "reauthenticated": True,
+        },
     )
     settings = request.app.state.container.settings
     return InvitationView(
@@ -1019,6 +1097,8 @@ async def revoke_invitation(
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationSummaryView:
+    pending = await services.identities.list_pending_invitations()
+    _guard_superadmin(auth, *(item.role for item in pending if item.id == invitation_id))
     invitation = await services.identities.revoke_invitation(invitation_id)
     await audit(
         services,
@@ -1048,10 +1128,16 @@ async def resend_invitation(
     invitation_id: str,
     request: Request,
     auth: AuthContext = Depends(require_recent_auth),
-    _: AuthContext = Depends(require_permission(AdminPermission.IDENTITY_WRITE)),
+    _: AuthContext = Depends(require_permission(AdminPermission.INVITATIONS_RESEND)),
     __: AuthContext = Depends(require_csrf),
     services: RequestServices = Depends(get_services),
 ) -> InvitationView:
+    pending = await services.identities.list_pending_invitations()
+    for item in (item for item in pending if item.id == invitation_id):
+        _guard_superadmin(auth, item.role)
+        _guard_role(auth, item.role)
+        if item.role == HumanRole.ADMIN:
+            _guard_grant(auth, sorted(item.permissions))
     services.mail.require_public_origin()
     invitation, token = await services.identities.resend_invitation(
         invitation_id, created_by=auth.principal.id
@@ -1068,6 +1154,7 @@ async def resend_invitation(
             "email": invitation.email,
             "role": invitation.role.value,
             "replaced_by": invitation.id,
+            "reauthenticated": True,
         },
     )
     settings = request.app.state.container.settings
@@ -1284,11 +1371,21 @@ async def export_audit_events(
     )
 
 
-def _mail_view(job: MailJob) -> MailOutboxView:
+def _mask_email(address: str) -> str:
+    local, at, domain = address.partition("@")
+    return f"{local[:1]}***{at}{domain}"
+
+
+def _mail_view(job: MailJob, auth: AuthContext) -> MailOutboxView:
+    # El destinatario completo solo lo ven superadministrador y administrador de seguridad.
+    full_access = (
+        auth.principal.is_superadmin
+        or auth.principal.role == HumanRole.SECURITY_ADMIN.value
+    )
     return MailOutboxView(
         id=job.id,
         kind=job.kind,
-        recipient=job.recipient,
+        recipient=job.recipient if full_access else _mask_email(job.recipient),
         subject=job.subject,
         status=job.status,
         attempts=job.attempts,
@@ -1300,7 +1397,7 @@ def _mail_view(job: MailJob) -> MailOutboxView:
 
 @router.get("/mail-outbox", response_model=MailOutboxPage)
 async def list_mail_outbox(
-    _: AuthContext = Depends(require_permission(AdminPermission.HEALTH_READ)),
+    auth: AuthContext = Depends(require_permission(AdminPermission.HEALTH_READ)),
     services: RequestServices = Depends(get_services),
     job_status: str | None = Query(
         default=None, alias="status", pattern="^(pending|sending|sent|failed)$"
@@ -1313,7 +1410,8 @@ async def list_mail_outbox(
         status=job_status, kind=kind, before=before, limit=limit
     )
     next_cursor = jobs[-1].created_at if len(jobs) == limit else None
-    return MailOutboxPage(items=[_mail_view(job) for job in jobs], next_cursor=next_cursor)
+    items = [_mail_view(job, auth) for job in jobs]
+    return MailOutboxPage(items=items, next_cursor=next_cursor)
 
 
 @router.post("/mail-outbox/{job_id}/retry", response_model=MailOutboxView)
@@ -1335,7 +1433,7 @@ async def retry_mail_outbox(
         object_uid=job_id,
         details={"kind": job.kind},
     )
-    return _mail_view(job)
+    return _mail_view(job, auth)
 
 
 @router.get("/mail-outbox/pending", response_model=MessageView)
@@ -1407,7 +1505,7 @@ async def invite_web_access(
         correlation=correlation_id(request),
         object_type="service_account",
         object_uid=account_id,
-        details={"email": invitation.email},
+        details={"email": invitation.email, "reauthenticated": True},
     )
     await notify_linked_readers(
         services,

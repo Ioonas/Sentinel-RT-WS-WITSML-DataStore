@@ -37,6 +37,7 @@ class AdminPermission(StrEnum):
     OBJECTS_DELETE_SCOPED = "admin.objects.delete_scoped"
     HEALTH_READ = "admin.health.read"
     ROLES_READ = "admin.roles.read"
+    INVITATIONS_RESEND = "admin.invitations.resend"
 
 
 class HumanRole(StrEnum):
@@ -78,6 +79,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             AdminPermission.ROLES_READ.value,
             AdminPermission.AUDIT_READ.value,
             AdminPermission.HEALTH_READ.value,
+            AdminPermission.INVITATIONS_RESEND.value,
         }
     ),
     # El rol administrador solo recibe los permisos que un superadministrador le

@@ -1,4 +1,6 @@
 :root {
+  color-scheme: dark;
+
   --font-sans: "Roboto Flex Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
 

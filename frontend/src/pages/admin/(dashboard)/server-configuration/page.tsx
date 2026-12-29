@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useApiQuery } from "@/lib/hooks";
+import { can } from "@/lib/permissions";
 import { ServicesPanel } from "./ServicesPanel";
 import styles from "../dashboard.module.css";
 import local from "./configuration.module.css";
@@ -759,7 +760,13 @@ export default function ServerConfigurationPage() {
 
       {tab === "servicios" ? (
         <section id="panel-servicios" role="tabpanel" aria-labelledby="tab-servicios" className={views.tabPanel}>
-          <ServicesPanel canEdit={canEdit} />
+          {!session.data ? (
+            session.error ? <Alert>{session.error.message}</Alert> : <Spinner />
+          ) : can(session.data, "admin.health.read") ? (
+            <ServicesPanel canEdit={canEdit} />
+          ) : (
+            <Alert tone="info">Su cuenta no tiene permiso para ver el estado de los servicios.</Alert>
+          )}
         </section>
       ) : null}
     </div>

@@ -202,6 +202,21 @@
   width: 100%;
 }
 
+/* Armazón durante la comprobación de sesión (SessionGate). */
+.navPlaceholder {
+  flex: none;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+}
+
+.checking {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+}
+
 .top {
   display: flex;
   align-items: center;
