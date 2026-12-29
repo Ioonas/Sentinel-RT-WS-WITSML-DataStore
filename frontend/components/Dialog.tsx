@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import styles from "./Dialog.module.css";
 
 const FOCUSABLE =
@@ -17,8 +17,9 @@ type ModalDialogProps = {
 
 /**
  * Diálogo modal accesible: foco inicial en el elemento con `data-initial-focus`
- * (o el primero enfocable), Escape cierra salvo mientras hay una operación en curso,
- * Tab no sale del diálogo y al cerrar se devuelve el foco a quien lo abrió.
+ * (o el primero enfocable), Escape o un clic fuera del diálogo lo cierran salvo mientras
+ * hay una operación en curso, Tab no sale del diálogo y al cerrar se devuelve el foco a
+ * quien lo abrió.
  */
 export function ModalDialog({
   titleId,
@@ -31,6 +32,9 @@ export function ModalDialog({
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  // El clic cuenta como "fuera" solo si empezó y terminó en el fondo: arrastrar una
+  // selección desde dentro del diálogo no lo cierra.
+  const pressedOutside = useRef(false);
 
   useEffect(() => {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -64,10 +68,26 @@ export function ModalDialog({
     }
   }
 
+  function onOverlayMouseDown(event: MouseEvent<HTMLDivElement>) {
+    pressedOutside.current = event.target === event.currentTarget;
+  }
+
+  function onOverlayClick(event: MouseEvent<HTMLDivElement>) {
+    const outside = pressedOutside.current && event.target === event.currentTarget;
+    pressedOutside.current = false;
+    if (outside && !busy) onClose();
+  }
+
   const className = [styles.dialog, wide ? styles.wide : ""].filter(Boolean).join(" ");
 
   return (
-    <div className={styles.overlay} role="presentation" onKeyDown={onKeyDown}>
+    <div
+      className={styles.overlay}
+      role="presentation"
+      onKeyDown={onKeyDown}
+      onMouseDown={onOverlayMouseDown}
+      onClick={onOverlayClick}
+    >
       <div
         ref={dialogRef}
         className={className}

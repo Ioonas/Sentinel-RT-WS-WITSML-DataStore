@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Alert, Button, Field, PasswordInput } from "@/components/ui";
@@ -84,6 +85,17 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     returnFocus.current = null;
   }
 
+  // Un clic fuera del diálogo cancela, igual que Escape, salvo mientras se verifica la contraseña.
+  const pressedOutside = useRef(false);
+  function onOverlayMouseDown(event: MouseEvent<HTMLDivElement>) {
+    pressedOutside.current = event.target === event.currentTarget;
+  }
+  function onOverlayClick(event: MouseEvent<HTMLDivElement>) {
+    const outside = pressedOutside.current && event.target === event.currentTarget;
+    pressedOutside.current = false;
+    if (outside && !busy) finish(false);
+  }
+
   // Escape cancela y Tab no sale del diálogo mientras está abierto.
   function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
@@ -133,7 +145,13 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     <ReauthContext.Provider value={value}>
       {children}
       {open ? (
-        <div className={styles.overlay} role="presentation" onKeyDown={onDialogKeyDown}>
+        <div
+          className={styles.overlay}
+          role="presentation"
+          onKeyDown={onDialogKeyDown}
+          onMouseDown={onOverlayMouseDown}
+          onClick={onOverlayClick}
+        >
           <form
             ref={dialogRef}
             className={styles.dialog}

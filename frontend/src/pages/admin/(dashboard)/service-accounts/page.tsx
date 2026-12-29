@@ -114,6 +114,8 @@ export default function ServiceAccountsPage() {
   const [createStage, setCreateStage] = useState(0);
   // Todos los pozos o solo los que crea: el resumen marca "predeterminado" hasta que se elija.
   const [scopeTouched, setScopeTouched] = useState(false);
+  // Los permisos llegan con un preajuste marcado: la etapa solo cuenta como lista cuando el usuario elige.
+  const [permissionsTouched, setPermissionsTouched] = useState(false);
   const [created, setCreated] = useState<CreatedAccount | null>(null);
   const [rotated, setRotated] = useState<{ name: string; secret: string | null } | null>(null);
   const [rotating, setRotating] = useState<ServiceAccountView | null>(null);
@@ -155,6 +157,7 @@ export default function ServiceAccountsPage() {
   const createStageIndex = Math.min(createStage, createLastStage);
   const createNameOk = Boolean(trimmedName) && !nameProblem;
   const createPermissionsOk = !isEmpty(matrix);
+  const createPermissionsDone = createPermissionsOk && permissionsTouched;
   // Opciones: todas son opcionales, pero lo que se escribe debe cumplir las reglas del servidor.
   const credentialMax = Math.max(0, 56 - name.length);
   const credentialOk =
@@ -181,7 +184,9 @@ export default function ServiceAccountsPage() {
     event.preventDefault();
     // Enter en una etapa intermedia avanza a la siguiente; solo la última crea la cuenta.
     if (createStageIndex < createLastStage) {
-      const ready = createStageIndex === 0 ? createNameOk : createStageIndex === 1 ? createPermissionsOk : true;
+      // Cada etapa avanza solo cuando el usuario la completó; el preajuste no cuenta como elección.
+      const ready =
+        createStageIndex === 0 ? createNameOk : createStageIndex === 1 ? createPermissionsDone : scopeTouched;
       if (ready) setCreateStage(createStageIndex + 1);
       return;
     }
@@ -776,6 +781,7 @@ export default function ServiceAccountsPage() {
               setFormError(null);
               setCreateStage(0);
               setScopeTouched(false);
+              setPermissionsTouched(false);
               setCreating(true);
             }}
           >
@@ -1055,40 +1061,45 @@ export default function ServiceAccountsPage() {
                 {
                   id: "permissions",
                   label: "Permisos",
-                  done: createPermissionsOk,
-                  summary: `${grantsFromMatrix(matrix).length} permiso(s)`,
+                  done: createPermissionsDone,
+                  summary: `${grantsFromMatrix(matrix).length} permiso(s)${permissionsTouched ? "" : " (predeterminado)"}`,
                   hint: "Elija qué puede leer, escribir o borrar el programa.",
                   body: (
                     <>
-            <ServicePermissions
-              idPrefix="create"
-              matrix={matrix}
-              preset={preset}
-              onChange={(next, nextPreset) => {
-                setMatrix(next);
-                setPreset(nextPreset);
-                if (!canDelete(next)) setCascade(false);
-              }}
-            />
+            <div onClickCapture={() => setPermissionsTouched(true)}>
+              <ServicePermissions
+                idPrefix="create"
+                matrix={matrix}
+                preset={preset}
+                onChange={(next, nextPreset) => {
+                  setMatrix(next);
+                  setPreset(nextPreset);
+                  setPermissionsTouched(true);
+                  if (!canDelete(next)) setCascade(false);
+                }}
+              />
+            </div>
                     </>
                   ),
                 },
                 {
                   id: "scope",
                   label: "Pozos",
-                  done: true,
+                  done: scopeTouched,
                   summary: `${allWells ? "Todos los pozos" : "Solo los que crea"}${scopeTouched ? "" : " (predeterminado)"}`,
                   hint: "Recomendado: empiece con los pozos que la cuenta crea.",
                   body: (
                     <>
-            <WellScopeChoice
-              name="create-scope"
-              allWells={allWells}
-              onChange={(value) => {
-                setAllWells(value);
-                setScopeTouched(true);
-              }}
-            />
+            <div onClickCapture={() => setScopeTouched(true)}>
+              <WellScopeChoice
+                name="create-scope"
+                allWells={allWells}
+                onChange={(value) => {
+                  setAllWells(value);
+                  setScopeTouched(true);
+                }}
+              />
+            </div>
                     </>
                   ),
                 },
