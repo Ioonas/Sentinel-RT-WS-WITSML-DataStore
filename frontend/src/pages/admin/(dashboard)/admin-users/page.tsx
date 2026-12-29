@@ -65,7 +65,6 @@ export default function AdminUsersPage() {
   const [inviteStage, setInviteStage] = useState(0);
   // Auditor viene preseleccionado; el resumen lo marca como predeterminado hasta que se elija otro.
   const [inviteRoleTouched, setInviteRoleTouched] = useState(false);
-  const [accountKind, setAccountKind] = useState<"persona" | "servicio">("persona");
   const [invitation, setInvitation] = useState<InvitationView | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -113,6 +112,8 @@ export default function AdminUsersPage() {
   const inviteLastStage = inviteRole === "administrador" ? 2 : 1;
   const inviteStageIndex = Math.min(inviteStage, inviteLastStage);
   const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim()) && !existingUser;
+  // Enviar exige una elección real: el rol predeterminado no basta si la etapa Rol es la última.
+  const inviteReadyToSend = inviteRole === "administrador" ? !missingDelegation : inviteRoleTouched;
 
   function rolePermissions(role: string): string[] {
     return roles.data?.find((item) => item.name === role)?.permissions ?? [];
@@ -122,7 +123,9 @@ export default function AdminUsersPage() {
     event.preventDefault();
     // Enter en una etapa intermedia avanza a la siguiente; solo la última envía.
     if (inviteStageIndex < inviteLastStage) {
+      // Cada etapa avanza solo cuando el usuario la completó; el rol preseleccionado no cuenta.
       if (inviteStageIndex === 0 && !inviteEmailOk) return;
+      if (inviteStageIndex === 1 && !inviteRoleTouched) return;
       setInviteStage(inviteStageIndex + 1);
       return;
     }
@@ -130,6 +133,7 @@ export default function AdminUsersPage() {
       setInviteError("Esa persona ya tiene cuenta. Para cambiar su rol, edítela en la lista de usuarios.");
       return;
     }
+    if (!inviteReadyToSend) return;
     if (missingDelegation) {
       setInviteError("Elija al menos un permiso para delegar.");
       return;
@@ -642,12 +646,12 @@ export default function AdminUsersPage() {
                 {
                   id: "role",
                   label: "Rol",
-                  done: true,
+                  done: inviteRoleTouched,
                   summary: `${roleLabel(inviteRole)}${inviteRoleTouched ? "" : " (predeterminado)"}`,
                   hint: "Qué puede hacer la persona al entrar.",
                   body: (
                     <>
-            <fieldset className={views.choiceList}>
+            <fieldset className={views.choiceList} onClickCapture={() => setInviteRoleTouched(true)}>
               <legend>Rol</legend>
               {ROLE_CATALOG.map((item) => {
                 const can = rolePermissions(item.value);
@@ -713,7 +717,11 @@ export default function AdminUsersPage() {
               <Button type="button" variant="ghost" onClick={() => setInviting(false)} disabled={inviteBusy}>
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" disabled={inviteBusy || Boolean(existingUser) || missingDelegation}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={inviteBusy || Boolean(existingUser) || !inviteReadyToSend}
+              >
                 {inviteBusy
                   ? "Enviando…"
                   : pendingForEmail && pendingForEmail.role === inviteRole && inviteRole !== "administrador"
