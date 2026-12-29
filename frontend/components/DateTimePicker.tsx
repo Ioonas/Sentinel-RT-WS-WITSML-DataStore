@@ -28,6 +28,9 @@ function daysInMonth(y: number, m: number): number {
   return new Date(y, m, 0).getDate();
 }
 
+/** Calendarios abiertos, en orden de apertura: Escape solo cierra el último. */
+const openCalendars: object[] = [];
+
 /** Lunes = 0. */
 function mondayIndex(y: number, m: number, d: number): number {
   return (new Date(y, m - 1, d).getDay() + 6) % 7;
@@ -292,13 +295,19 @@ export function DateTimeField({
   // haya salido del campo, y corre antes que el diálogo, que respeta `defaultPrevented`.
   useEffect(() => {
     if (!open) return;
+    const token = {};
+    openCalendars.push(token);
     function onEscape(event: globalThis.KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (openCalendars[openCalendars.length - 1] !== token) return;
       event.preventDefault();
       close();
     }
     document.addEventListener("keydown", onEscape, true);
-    return () => document.removeEventListener("keydown", onEscape, true);
+    return () => {
+      document.removeEventListener("keydown", onEscape, true);
+      openCalendars.splice(openCalendars.indexOf(token), 1);
+    };
     // `close` solo depende de `id`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, id]);

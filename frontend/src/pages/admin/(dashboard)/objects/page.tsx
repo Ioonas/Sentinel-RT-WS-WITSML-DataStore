@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { Alert, Button, Field, Input, PageHeader, Select } from "@/components/ui";
 import { ActionMenu, type ActionMenuItem } from "@/components/ActionMenu";
 import { QueryEmptyRow } from "@/components/dashboard";
+import { DeniedNotice } from "@/components/Shell";
 import { Link } from "@/components/navigation";
 import { api, ApiError, type ObjectOwnerView, type ObjectView, type SessionView } from "@/lib/api";
 import { useReauth } from "@/components/Reauth";
@@ -319,6 +320,7 @@ export default function ObjectsPage() {
           )}
         </Alert>
       ) : null}
+      <DeniedNotice />
       {message ? <Alert tone="ok">{message}</Alert> : null}
       {results.error ? <Alert>{results.error.message}</Alert> : null}
 

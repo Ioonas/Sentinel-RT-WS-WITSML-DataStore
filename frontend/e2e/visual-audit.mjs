@@ -329,6 +329,22 @@ const focusVisible = () => {
 
 // ---------- Recorrido ----------
 
+const nextFrames = (page) =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+/** Abre con el teclado y espera a que la capa esté lista: un menú, hasta que tenga el foco. */
+async function openWithKeyboard(page, trigger, selector) {
+  // El menú de acciones se cierra al desplazar: el desplazamiento debe terminar antes de abrir.
+  await trigger.first().scrollIntoViewIfNeeded();
+  await nextFrames(page);
+  await trigger.first().focus();
+  await page.keyboard.press("Enter");
+  await page.locator(selector).last().waitFor({ timeout: 4000 });
+  if (selector === MENU) {
+    await page.waitForFunction(() => document.activeElement?.closest("[role=menu]"), null, { timeout: 4000 });
+  } else await page.waitForTimeout(250);
+}
+
 async function record(page, meta, extra = [], rootSelector) {
   const found = [...(await page.evaluate(inspect, { touch: meta.touch, rootSelector })), ...extra];
   const unique = [...new Map(found.map((f) => [`${f.check}|${f.detail}`, f])).values()];
@@ -344,6 +360,8 @@ async function record(page, meta, extra = [], rootSelector) {
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches))) throw new Error("se perdió la emulación táctil");
+    // Reponerla emite un evento de desplazamiento: se deja llegar antes de seguir.
+    await nextFrames(page);
   }
   for (const f of unique) findings.push({ ...where, ...f, severity: SEVERITY[f.check], screenshot: shot });
 }
@@ -395,13 +413,7 @@ async function overlay(page, meta, name, trigger, selector) {
   if (!(await trigger.count()) || !(await trigger.first().isEnabled())) return false;
   const where = { ...meta, state: name };
   try {
-    // El menú de acciones se cierra al desplazar: el desplazamiento debe terminar antes de abrir.
-    await trigger.first().scrollIntoViewIfNeeded();
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await trigger.first().focus();
-    await page.keyboard.press("Enter");
-    await page.locator(selector).last().waitFor({ timeout: 4000 });
-    await page.waitForTimeout(250);
+    await openWithKeyboard(page, trigger, selector);
     overlaysChecked++;
     const extra = [];
     const focus = await page.evaluate(focusVisible);
@@ -414,7 +426,10 @@ async function overlay(page, meta, name, trigger, selector) {
   }
 }
 
-async function closeOverlay(page, meta, name, selector) {
+async function closeOverlay(page, meta, name, selector, trigger) {
+  // La captura en ancho táctil cierra el menú (evento de desplazamiento): se reabre para que
+  // Escape se pruebe sobre un menú abierto y con el foco dentro.
+  if (selector === MENU && !(await page.locator(selector).count())) await openWithKeyboard(page, trigger, selector);
   const before = await page.locator(selector).count();
   await page.keyboard.press("Escape");
   await page.waitForTimeout(250);
@@ -426,6 +441,7 @@ async function closeOverlay(page, meta, name, selector) {
 }
 
 const DIALOG = "[role=dialog], [role=alertdialog]";
+const MENU = "[role=menu]";
 const BUTTONS = {
   objects: [/^Dar de alta/, /^Crear/],
   audit: [/^Exportar auditoría$/, /^(Ver )?[Dd]etalle/],
@@ -454,7 +470,7 @@ async function interactions(page, meta) {
   // Menú de acciones y cada diálogo que abre (sin confirmar nada).
   const trigger = page.locator("main button[aria-haspopup=menu]");
   if (await trigger.count()) {
-    if (await overlay(page, meta, "menu", trigger, "[role=menu]")) await closeOverlay(page, meta, "menu", "[role=menu]");
+    if (await overlay(page, meta, "menu", trigger, MENU)) await closeOverlay(page, meta, "menu", MENU, trigger);
     for (const [index, item] of (MENU_ITEMS[route] ?? []).entries()) {
       const count = await trigger.count();
       let found = false;

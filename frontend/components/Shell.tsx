@@ -4,7 +4,8 @@ import { api, ApiError, type SessionView } from "@/lib/api";
 import { can } from "@/lib/permissions";
 import { useSession } from "@/components/SessionGate";
 import { roleLabel } from "@/lib/labels";
-import { Button } from "./ui";
+import { useSearchParams } from "react-router";
+import { Alert, Button } from "./ui";
 import styles from "./Shell.module.css";
 
 type NavItem = { href: string; label: string; permission?: string };
@@ -42,10 +43,13 @@ const NAV: NavItem[] = [...NAV_GROUPS.flatMap((group) => group.items), PROFILE];
 /** Secciones que ve una persona con acceso web vinculado: solo lectura de objetos. */
 const LINKED_NAV_HREFS = new Set(["/admin/objects", "/admin/profile"]);
 
+function isLinked(session: SessionView): boolean {
+  return Boolean(session.is_linked || session.linked_service_account);
+}
+
 function isAllowed(session: SessionView, item: NavItem): boolean {
-  const linked = Boolean(session.is_linked || session.linked_service_account);
   return (
-    (!linked || LINKED_NAV_HREFS.has(item.href)) &&
+    (!isLinked(session) || LINKED_NAV_HREFS.has(item.href)) &&
     (item.permission === undefined || can(session, item.permission))
   );
 }
@@ -65,6 +69,35 @@ function allowedGroups(session: SessionView | null | undefined): NavGroup[] {
 
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Aviso en la página de destino cuando Shell redirige desde una sección sin permiso. */
+export function DeniedNotice() {
+  const session = useSession();
+  const [params, setParams] = useSearchParams();
+  const section = NAV.find((item) => item.href === `/admin/${params.get("denied")}`);
+  // Quien sí puede abrir la sección no ve el aviso, aunque escriba el parámetro.
+  if (!session || !section || isAllowed(session, section)) return null;
+
+  function dismiss() {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("denied");
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  return (
+    <Alert tone="warn">
+      No tiene permiso para ver {section.label}.{" "}
+      <Button variant="ghost" size="sm" onClick={dismiss}>
+        Cerrar aviso
+      </Button>
+    </Alert>
+  );
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -87,9 +120,12 @@ export function Shell({ children }: { children: ReactNode }) {
     const isSection = NAV.some((item) => item.href === pathname);
     if (isSection && !allowedHrefs.has(pathname)) {
       const target = items[0]?.href ?? "/admin/profile";
-      // Resumen explica por qué no se abrió Usuarios.
-      const denied = pathname === "/admin/admin-users" && target === "/admin/overview";
-      router.replace(denied ? `${target}?denied=admin-users` : target);
+      // La página de destino explica por qué no se abrió la sección: a quien tiene acceso vinculado,
+      // cualquiera salvo Resumen (es la página de entrada, no la pidió); al resto, solo Usuarios.
+      const explain = isLinked(session)
+        ? pathname !== "/admin/overview"
+        : pathname === "/admin/admin-users" && target === "/admin/overview";
+      router.replace(explain ? `${target}?denied=${pathname.slice("/admin/".length)}` : target);
     }
   }, [session, pathname, router]);
 

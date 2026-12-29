@@ -619,3 +619,85 @@ describe("estados vacíos, errores y permisos", () => {
     await context.close();
   });
 });
+
+describe("Escape con dos calendarios abiertos", () => {
+  test("cada Escape cierra solo el último calendario y después el diálogo", async () => {
+    const { context, page } = await loggedInContext();
+    await page.goto("/admin/audit");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Exportar auditoría", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /Exportar/ });
+    await dialog.waitFor();
+
+    // Con el teclado no hay clic fuera: el primer calendario sigue abierto al abrir el segundo.
+    for (const id of ["export-start", "export-end"]) {
+      await page.locator(`#${id}`).focus();
+      await page.keyboard.press("Alt+ArrowDown");
+      await page.locator(`#${id}-panel`).waitFor();
+    }
+    const start = page.locator("#export-start-panel");
+    const end = page.locator("#export-end-panel");
+
+    await page.keyboard.press("Escape");
+    await end.waitFor({ state: "detached", timeout: 3000 });
+    assert.equal(await start.count(), 1, "un Escape cerró los dos calendarios");
+    assert.equal(await dialog.count(), 1, "un Escape cerró el diálogo");
+
+    await page.keyboard.press("Escape");
+    await start.waitFor({ state: "detached", timeout: 3000 });
+    assert.equal(await dialog.count(), 1, "el segundo Escape cerró el diálogo con un calendario abierto");
+
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 3000 });
+    await context.close();
+  });
+});
+
+describe("lector vinculado: sección sin permiso", () => {
+  test("llega a Objetos con un aviso que se puede cerrar", async () => {
+    const admin = await loggedInContext();
+    const email = `lector-${Date.now()}@example.com`;
+    const csrf = (await admin.context.cookies()).find((cookie) => cookie.name === "sentinel_csrf").value;
+    const post = async (path, data) => {
+      const response = await admin.context.request.post(`${BASE}/admin-api/v1${path}`, {
+        data,
+        headers: { "x-csrf-token": csrf },
+      });
+      assert.ok(response.ok(), await response.text());
+      return response.json();
+    };
+    const created = await post("/service-accounts", {
+      name: `lectura.e2e.${Date.now()}`,
+      role: "reader",
+      well_scope: [],
+      grants: [{ object_type: "*", action: "read" }],
+    });
+    const { token } = await post(`/service-accounts/${created.account.id}/web-access`, { email });
+    await admin.context.close();
+
+    const context = await browser.newContext({ baseURL: BASE });
+    const accepted = await context.request.post(`${BASE}/admin-api/v1/invitations/accept`, {
+      data: { token, password: ADMIN.password, display_name: "Lectora E2E" },
+    });
+    assert.ok(accepted.ok(), await accepted.text());
+    const page = await context.newPage();
+    await page.goto("/admin/login");
+    await page.getByLabel("Correo").fill(email);
+    await page.getByLabel("Contraseña").and(page.locator("input")).fill(ADMIN.password);
+    await page.getByRole("button", { name: "Iniciar sesión" }).click();
+
+    // Entrar por la página de inicio no es pedir una sección: no hay aviso.
+    await page.waitForURL((url) => url.pathname === "/admin/objects", { timeout: 10_000 });
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.getByText(/No tiene permiso para ver/).count(), 0);
+
+    await page.goto("/admin/audit");
+    await page.waitForURL((url) => url.pathname === "/admin/objects", { timeout: 10_000 });
+    const notice = page.getByText("No tiene permiso para ver Auditoría.");
+    await notice.waitFor({ timeout: 5_000 });
+    await page.getByRole("button", { name: "Cerrar aviso" }).click();
+    await notice.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).search, "");
+    await context.close();
+  });
+});
