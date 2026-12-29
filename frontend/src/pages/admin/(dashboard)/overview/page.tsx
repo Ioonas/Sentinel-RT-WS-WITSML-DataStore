@@ -66,9 +66,13 @@ export default function OverviewPage() {
       {canHealth ? (
         <Card>
           <Section
-            title={overallText(health.data?.status)}
+            title={health.error ? "No disponible" : overallText(health.data?.status)}
             description={
-              health.data ? "Comprobación en vivo de cada parte del servicio." : "Comprobando cada parte del servicio…"
+              health.error
+                ? undefined
+                : health.data
+                  ? "Comprobación en vivo de cada parte del servicio."
+                  : "Comprobando cada parte del servicio…"
             }
             actions={
               <Button size="sm" variant="ghost" onClick={health.reload} disabled={health.loading}>

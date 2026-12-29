@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
-import { Alert, Spinner } from "./ui";
+import { Alert, Button, Spinner } from "./ui";
 import { ApiError, api, type SessionView } from "@/lib/api";
 
 type SessionState =
@@ -21,6 +21,7 @@ export function useSession(): SessionView | null {
 export function SessionGate({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [state, setState] = useState<SessionState>({ status: "checking" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,14 +43,27 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   if (state.status === "checking") return <Spinner />;
   if (state.status === "anonymous") {
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/admin/login?next=${next}`} replace />;
   }
-  if (state.status === "error") return <Alert>{state.message}</Alert>;
+  if (state.status === "error") {
+    const retry = () => {
+      setState({ status: "checking" });
+      setAttempt((value) => value + 1);
+    };
+    return (
+      <Alert>
+        {state.message}{" "}
+        <Button variant="ghost" size="sm" onClick={retry}>
+          Reintentar
+        </Button>
+      </Alert>
+    );
+  }
   return (
     <SessionContext.Provider value={state.session}>{children}</SessionContext.Provider>
   );

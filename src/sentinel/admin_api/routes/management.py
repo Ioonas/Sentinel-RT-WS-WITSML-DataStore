@@ -87,6 +87,7 @@ from sentinel.identity_access.domain import (
     ROLE_PERMISSIONS,
     AdminPermission,
     Grant,
+    HumanRole,
 )
 from sentinel.identity_access.ports import AdminUserRecord, ServiceAccountRecord
 from sentinel.identity_access.service import ARCHIVE_GRACE, session_reference
@@ -1101,12 +1102,14 @@ async def list_permissions(
 
 @router.get("/access", response_model=list[AccessView])
 async def list_access(
-    _: AuthContext = Depends(require_permission(AdminPermission.ROLES_READ)),
+    auth: AuthContext = Depends(require_permission(AdminPermission.ROLES_READ)),
     services: RequestServices = Depends(get_services),
 ) -> list[AccessView]:
+    # El operador consulta roles, pero no recibe correos de otras identidades.
+    summary = auth.principal.role == HumanRole.OPERATOR.value
     result: list[AccessView] = []
     for user in await services.identities.list_admin_users():
-        result.append(_admin_access(user))
+        result.append(_admin_access(user, summary=summary))
     for account in await services.identities.list_service_accounts():
         result.append(
             AccessView(
@@ -1115,14 +1118,20 @@ async def list_access(
                 role=account.role.value,
                 permissions=[],
                 grants=[_grant_view(grant) for grant in account.grants],
+                summary=summary,
             )
         )
     return result
 
 
-def _admin_access(user: AdminUserRecord) -> AccessView:
+def _admin_access(user: AdminUserRecord, *, summary: bool) -> AccessView:
+    identity = user.email
+    if summary:
+        # Sin nombre propio, el nombre visible guardado es el correo.
+        identity = "Nombre no disponible" if "@" in user.display_name else user.display_name
     return AccessView(
-        identity=user.email,
+        summary=summary,
+        identity=identity,
         kind="human",
         role=user.role.value,
         permissions=sorted(user.permissions),

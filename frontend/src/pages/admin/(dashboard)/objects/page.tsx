@@ -313,6 +313,7 @@ export default function ObjectsPage() {
         </Alert>
       ) : null}
       {message ? <Alert tone="ok">{message}</Alert> : null}
+      {results.error ? <Alert>{results.error.message}</Alert> : null}
 
       <section className={css.filters} aria-label="Filtros">
         <div className={css.searchRow}>
@@ -448,7 +449,9 @@ export default function ObjectsPage() {
           <h2 id="results-title">
             {results.loading && !results.data
               ? "Buscando…"
-              : `${rows.length}${capped ? "+" : ""} ${rows.length === 1 ? "objeto" : "objetos"}`}
+              : results.error
+                ? "Objetos"
+                : `${rows.length}${capped ? "+" : ""} ${rows.length === 1 ? "objeto" : "objetos"}`}
           </h2>
           <div className={css.resultsTools}>
             <label className={css.sortLabel}>
@@ -546,11 +549,11 @@ export default function ObjectsPage() {
                           )}
                         </td>
                       ) : null}
-                      <td className={css.ellipsis} title={ownerName(item.owner_id)} data-label="Cuenta dueña">
+                      <td className={css.wrapCell} title={ownerName(item.owner_id)} data-label="Cuenta dueña">
                         {item.owner_id ? ownerName(item.owner_id) : <span className={css.warnText}>Sin asignar</span>}
                       </td>
                       {showChanged ? (
-                        <td className={css.ellipsis} title={formatDateTime(item.changed_at)} data-label="Último cambio">
+                        <td className={css.wrapCell} title={formatDateTime(item.changed_at)} data-label="Último cambio">
                           <span className={css.changed}>{relativeTime(item.changed_at)}</span>
                         </td>
                       ) : null}

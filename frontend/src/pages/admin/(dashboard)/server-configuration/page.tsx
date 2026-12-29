@@ -346,8 +346,14 @@ export default function ServerConfigurationPage() {
         }
       />
 
-      {error ? <Alert>{error.message}</Alert> : null}
-      {loading && !data ? <Spinner /> : null}
+      {error ? (
+        <Alert>
+          {error.message}{" "}
+          <Button variant="ghost" size="sm" onClick={reload}>
+            Reintentar
+          </Button>
+        </Alert>
+      ) : null}
       {session.data && !canEdit ? (
         <Alert tone="info">Está viendo los valores en modo lectura: solo un superadministrador puede cambiarlos.</Alert>
       ) : null}
@@ -371,6 +377,8 @@ export default function ServerConfigurationPage() {
           </button>
         ))}
       </div>
+
+      {loading && !data ? <Spinner /> : null}
 
       {data && tab === "general" ? (
         <section id="panel-general" role="tabpanel" aria-labelledby="tab-general" className={views.tabPanel}>

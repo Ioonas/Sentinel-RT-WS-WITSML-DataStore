@@ -458,3 +458,89 @@ describe("criterio 5: teclado en todas las vistas privadas", () => {
     assert.deepEqual(problems, {}, "problemas de teclado por vista");
   });
 });
+
+describe("confirmaciones y errores de carga", () => {
+  const fail500 = (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+
+  test("deshabilitar una cuenta de servicio pide confirmación; habilitar no", async () => {
+    const { context, page } = await loggedInContext();
+    const name = `confirmar-${Date.now()}`;
+    const csrf = (await context.cookies()).find((cookie) => cookie.name === "sentinel_csrf").value;
+    const created = await context.request.post(`${BASE}/admin-api/v1/service-accounts`, {
+      data: { name, role: "reader", grants: [{ object_type: "*", action: "read" }] },
+      headers: { "x-csrf-token": csrf },
+    });
+    assert.equal(created.status(), 201, await created.text());
+    const enabled = async () => {
+      const list = await (await context.request.get(`${BASE}/admin-api/v1/service-accounts`)).json();
+      return list.find((account) => account.name === name).enabled;
+    };
+    const choose = async (item) => {
+      await page.getByRole("button", { name: `Acciones de ${name}`, exact: true }).click();
+      await page.getByRole("menuitem", { name: item, exact: true }).click();
+    };
+    const saved = () => page.waitForResponse((response) => response.request().method() === "PATCH");
+
+    await page.goto("/admin/service-accounts");
+    await choose("Deshabilitar");
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ timeout: 5_000 });
+    await dialog.getByRole("button", { name: "Cancelar" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await enabled(), true, "cancelar deja la cuenta activa");
+
+    await choose("Deshabilitar");
+    await Promise.all([saved(), dialog.getByRole("button", { name: "Deshabilitar cuenta" }).click()]);
+    assert.equal(await enabled(), false);
+
+    await page.waitForLoadState("networkidle");
+    await Promise.all([saved(), choose("Habilitar")]);
+    assert.equal(await enabled(), true);
+    await context.close();
+  });
+
+  test("el estado del Resumen dice «No disponible» si su consulta falla", async () => {
+    const { context, page } = await loggedInContext();
+    await page.route("**/admin-api/v1/health/dependencies", (route) => route.abort());
+    await page.goto("/admin/overview");
+    await page.getByRole("heading", { name: "No disponible" }).waitFor({ timeout: 5_000 });
+    assert.equal(await page.getByText("Consultando…").count(), 0);
+    assert.equal(await page.getByText("Comprobando cada parte").count(), 0);
+    await context.close();
+  });
+
+  for (const [view, route, pattern, heading] of [
+    ["Auditoría", "/admin/audit", "**/admin-api/v1/audit-events?**", /^\d+ eventos?/],
+    ["Configuración", "/admin/server-configuration", "**/admin-api/v1/server-config", "Nombre del servicio"],
+    ["Roles y acceso", "/admin/access", "**/admin-api/v1/roles", "Superadministrador"],
+    ["la comprobación de sesión", "/admin/audit", "**/admin-api/v1/profile", "Auditoría"],
+  ]) {
+    test(`el error de ${view} ofrece «Reintentar» y la vista carga`, async () => {
+      const { context, page } = await loggedInContext();
+      await page.route(pattern, fail500);
+      await page.goto(route);
+      const retry = page.getByRole("alert").getByRole("button", { name: "Reintentar" });
+      await retry.waitFor({ timeout: 5_000 });
+      await page.unroute(pattern);
+      await retry.click();
+      await page.getByRole("heading", { name: heading }).first().waitFor({ timeout: 10_000 });
+      await page.getByRole("alert").waitFor({ state: "detached", timeout: 10_000 });
+      await context.close();
+    });
+  }
+
+  for (const [view, route, pattern] of [
+    ["Objetos", "/admin/objects", "**/admin-api/v1/objects?**"],
+    ["Cuentas de servicio", "/admin/service-accounts", "**/admin-api/v1/service-accounts?**"],
+    ["Usuarios", "/admin/admin-users", "**/admin-api/v1/admin-users"],
+  ]) {
+    test(`un error en ${view} no se muestra como lista vacía`, async () => {
+      const { context, page } = await loggedInContext();
+      await page.route(pattern, fail500);
+      await page.goto(route);
+      await page.getByRole("alert").first().waitFor({ timeout: 5_000 });
+      assert.equal(await page.getByText(/^0 (objetos|cuentas|personas)$/).count(), 0);
+      await context.close();
+    });
+  }
+});

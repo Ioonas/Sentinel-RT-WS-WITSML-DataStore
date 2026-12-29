@@ -411,7 +411,9 @@ export default function AdminUsersPage() {
             <h2>
               {users.loading && !users.data
                 ? "Cargando…"
-                : `${users.data?.length ?? 0} ${users.data?.length === 1 ? "persona" : "personas"}`}
+                : users.error
+                  ? "Personas"
+                  : `${users.data?.length ?? 0} ${users.data?.length === 1 ? "persona" : "personas"}`}
             </h2>
             <Button size="sm" variant="ghost" onClick={users.reload} disabled={users.loading}>
               Actualizar

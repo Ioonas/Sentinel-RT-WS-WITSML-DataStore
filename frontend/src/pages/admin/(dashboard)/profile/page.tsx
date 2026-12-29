@@ -310,68 +310,71 @@ export default function ProfilePage() {
         </div>
       ) : null}
 
-      <Card>
-        <Section
-          title={`Sesiones abiertas${sessions.data ? ` (${sessions.data.length})` : ""}`}
-          description="Si no reconoce alguna, ciérrela y cambie su contraseña. Se le avisa por correo."
-          actions={
-            <Button size="sm" variant="ghost" onClick={sessions.reload}>
-              Actualizar
-            </Button>
-          }
-        >
-          {sessionError ? <Alert>{sessionError}</Alert> : null}
-          {sessionMessage ? <Alert tone="ok">{sessionMessage}</Alert> : null}
-          {sessions.loading && !sessions.data ? (
-            <Spinner />
-          ) : sessions.error ? (
-            <Alert>{sessions.error.message}</Alert>
-          ) : orderedSessions.length === 0 ? (
-            <p className={views.faint}>No hay sesiones abiertas.</p>
-          ) : (
-            <>
-              <ul className={views.sessionList}>
-                {visibleSessions.map((item) => (
-                  <li key={item.reference}>
-                    <span>
-                      Abierta {formatDateTime(item.created_at)}
-                      <span className={views.roleNote}>
-                        Última confirmación {formatDateTime(item.authenticated_at)} · vence{" "}
-                        {formatDateTime(item.expires_at)}
+      {/* Aparece junto con el perfil: mostrada antes, los datos la empujarían al llegar. */}
+      {loading ? null : (
+        <Card>
+          <Section
+            title={`Sesiones abiertas${sessions.data ? ` (${sessions.data.length})` : ""}`}
+            description="Si no reconoce alguna, ciérrela y cambie su contraseña. Se le avisa por correo."
+            actions={
+              <Button size="sm" variant="ghost" onClick={sessions.reload}>
+                Actualizar
+              </Button>
+            }
+          >
+            {sessionError ? <Alert>{sessionError}</Alert> : null}
+            {sessionMessage ? <Alert tone="ok">{sessionMessage}</Alert> : null}
+            {sessions.loading && !sessions.data ? (
+              <Spinner />
+            ) : sessions.error ? (
+              <Alert>{sessions.error.message}</Alert>
+            ) : orderedSessions.length === 0 ? (
+              <p className={views.faint}>No hay sesiones abiertas.</p>
+            ) : (
+              <>
+                <ul className={views.sessionList}>
+                  {visibleSessions.map((item) => (
+                    <li key={item.reference}>
+                      <span>
+                        Abierta {formatDateTime(item.created_at)}
+                        <span className={views.roleNote}>
+                          Última confirmación {formatDateTime(item.authenticated_at)} · vence{" "}
+                          {formatDateTime(item.expires_at)}
+                        </span>
                       </span>
-                    </span>
-                    {item.current ? (
-                      <StatusBadge status="ok" label="Esta sesión" />
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className={views.dangerText}
-                        disabled={sessionBusy}
-                        onClick={() => askCloseSession(item.reference)}
-                      >
-                        Cerrar
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <div className={views.formFooter}>
-                {orderedSessions.length > SESSIONS_SHOWN ? (
-                  <Button size="sm" variant="ghost" onClick={() => setShowAllSessions((value) => !value)}>
-                    {showAllSessions ? "Mostrar menos" : `Mostrar las ${orderedSessions.length}`}
-                  </Button>
-                ) : null}
-                {otherSessions.length > 0 ? (
-                  <Button variant="danger" size="sm" disabled={sessionBusy} onClick={askCloseOtherSessions}>
-                    Cerrar {otherSessions.length === 1 ? "la otra sesión" : `las otras ${otherSessions.length}`}
-                  </Button>
-                ) : null}
-              </div>
-            </>
-          )}
-        </Section>
-      </Card>
+                      {item.current ? (
+                        <StatusBadge status="ok" label="Esta sesión" />
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className={views.dangerText}
+                          disabled={sessionBusy}
+                          onClick={() => askCloseSession(item.reference)}
+                        >
+                          Cerrar
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div className={views.formFooter}>
+                  {orderedSessions.length > SESSIONS_SHOWN ? (
+                    <Button size="sm" variant="ghost" onClick={() => setShowAllSessions((value) => !value)}>
+                      {showAllSessions ? "Mostrar menos" : `Mostrar las ${orderedSessions.length}`}
+                    </Button>
+                  ) : null}
+                  {otherSessions.length > 0 ? (
+                    <Button variant="danger" size="sm" disabled={sessionBusy} onClick={askCloseOtherSessions}>
+                      Cerrar {otherSessions.length === 1 ? "la otra sesión" : `las otras ${otherSessions.length}`}
+                    </Button>
+                  ) : null}
+                </div>
+              </>
+            )}
+          </Section>
+        </Card>
+      )}
 
       {confirmingSession ? (
         <ConfirmDialog

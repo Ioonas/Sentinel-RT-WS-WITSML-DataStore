@@ -32,6 +32,11 @@ export const OPERATION_LABELS: Record<string, string> = {
   DeleteFromStore: "Borrado",
 };
 
+/** Tipos de objeto propios del panel; los de WITSML se muestran con su nombre técnico. */
+export const AUDIT_OBJECT_LABELS: Record<string, string> = {
+  service_account: "cuenta de servicio",
+};
+
 export function resultTone(result: string): "ok" | "warn" | "danger" | "neutral" {
   if (result === "success") return "ok";
   if (result === "denied") return "warn";
@@ -119,6 +124,8 @@ const ADMIN_FILTER_LABELS: Record<string, string> = {
   "object.created": "Objeto creado desde el panel",
   "object.deleted": "Objeto borrado desde el panel",
   "object.owner_changed": "Cambio de cuenta dueña",
+  "service-account.created": "Cuenta de servicio creada",
+  "service-account.updated": "Cuenta de servicio actualizada",
   "audit.exported": "Auditoría exportada",
   "mail.retried": "Correo reintentado",
   "mail.delivery.failed": "Correo no entregado",

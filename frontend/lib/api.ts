@@ -354,6 +354,8 @@ export type AccessView = {
   role: string;
   permissions: string[];
   grants: Grant[];
+  /** Vista resumida: `identity` de una persona es su nombre, no su correo. */
+  summary?: boolean;
 };
 
 export type DependencyHealth = {

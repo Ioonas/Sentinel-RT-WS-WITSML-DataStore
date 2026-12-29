@@ -372,6 +372,8 @@ class AccessView(BaseModel):
     role: str
     permissions: list[str]
     grants: list[GrantView]
+    # Vista resumida: ``identity`` de una persona es su nombre, no su correo.
+    summary: bool = False
 
 
 class ObjectView(BaseModel):

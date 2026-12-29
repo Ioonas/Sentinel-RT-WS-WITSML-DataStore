@@ -22,6 +22,7 @@ import { AuditDateRange, rangeProblem } from "./AuditDateRange";
 import audit from "./audit.module.css";
 import views from "../views.module.css";
 import {
+  AUDIT_OBJECT_LABELS,
   IDENTITY_KINDS,
   RESULT_LABELS,
   actionDisplay,
@@ -169,6 +170,13 @@ export default function AuditPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Repite la consulta fallida y las listas de los filtros que tampoco llegaron. */
+  function retry() {
+    events.reload();
+    if (actors.error) actors.reload();
+    if (actions.error) actions.reload();
+  }
+
   function search(event: FormEvent) {
     event.preventDefault();
     // Un rango invertido no devuelve nada útil: el aviso del selector indica qué corregir.
@@ -241,7 +249,14 @@ export default function AuditPage() {
         }
       />
 
-      {events.error ? <Alert>{events.error.message}</Alert> : null}
+      {events.error ? (
+        <Alert>
+          {events.error.message}{" "}
+          <Button variant="ghost" size="sm" onClick={retry}>
+            Reintentar
+          </Button>
+        </Alert>
+      ) : null}
 
       <form className={audit.filters} onSubmit={search} aria-label="Filtros de auditoría">
         <div className={audit.filterRow}>
@@ -503,7 +518,7 @@ export default function AuditPage() {
                                     <span className={styles.faint}>sin uid</span>
                                   )}
                                   <span className={audit.objectType}>
-                                    {event.object_type}
+                                    {AUDIT_OBJECT_LABELS[event.object_type] ?? event.object_type}
                                     {uids.length > 1 ? ` · +${uids.length - 1} más` : ""}
                                   </span>
                                 </span>

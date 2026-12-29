@@ -265,6 +265,16 @@ export default function ServiceAccountsPage() {
     }
   }
 
+  function disable(account: ServiceAccountView) {
+    setConfirming({
+      title: `Deshabilitar «${account.name}»`,
+      description: "La cuenta deja de autenticarse hasta que la habilite de nuevo.",
+      confirmLabel: "Deshabilitar cuenta",
+      tone: "warn",
+      run: () => toggle(account),
+    });
+  }
+
   function rotate(account: ServiceAccountView) {
     setRotating(account);
     setRotateCredential("");
@@ -857,7 +867,11 @@ export default function ServiceAccountsPage() {
         <div className={styles.stack}>
           <div className={views.toolbar}>
             <h2>
-              {loading && !data ? "Cargando…" : `${data?.length ?? 0} ${data?.length === 1 ? "cuenta" : "cuentas"}`}
+              {loading && !data
+                ? "Cargando…"
+                : error
+                  ? "Cuentas"
+                  : `${data?.length ?? 0} ${data?.length === 1 ? "cuenta" : "cuentas"}`}
             </h2>
             <div className={views.toolbarActions}>
               <Button size="sm" variant="ghost" onClick={reload} disabled={loading}>
@@ -869,7 +883,7 @@ export default function ServiceAccountsPage() {
             <Skeleton rows={3} label="Cargando cuentas de servicio" />
           ) : (
             <div className={styles.tableWrap}>
-              <table className={[styles.table, views.fixedTable].join(" ")}>
+              <table className={[styles.table, views.fixedTable, views.wrapText].join(" ")}>
                 <colgroup>
                   <col style={{ width: "24%" }} />
                   <col style={{ width: "32%" }} />
@@ -976,7 +990,7 @@ export default function ServiceAccountsPage() {
                                   { label: "Acceso web", onSelect: () => openWebAccess(account) },
                                   {
                                     label: account.enabled ? "Deshabilitar" : "Habilitar",
-                                    onSelect: () => toggle(account),
+                                    onSelect: () => (account.enabled ? disable(account) : toggle(account)),
                                   },
                                   { label: "Rotar credencial", onSelect: () => rotate(account) },
                                   { label: "Revocar credencial", danger: true, onSelect: () => revoke(account) },

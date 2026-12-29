@@ -217,6 +217,8 @@
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    /* La barra conserva su alto natural; el sobrante de la pantalla es del contenido. */
+    grid-template-rows: auto 1fr;
   }
 
   /* Barra superior compacta; el menú se despliega debajo al pulsar el botón. */
@@ -273,6 +275,12 @@
 @media (pointer: coarse) {
   .menuButton,
   .brand {
+    min-height: 44px;
+  }
+
+  .navItem {
+    display: flex;
+    align-items: center;
     min-height: 44px;
   }
 }

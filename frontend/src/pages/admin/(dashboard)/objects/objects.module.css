@@ -354,10 +354,9 @@ table.objectsTable td {
   border-bottom: var(--border-width) solid var(--color-border-strong);
 }
 
-.ellipsis {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Cuenta dueña y fecha se parten en líneas: en táctil no hay `title` que muestre lo cortado. */
+.wrapCell {
+  overflow-wrap: anywhere;
 }
 
 .changed {
@@ -399,6 +398,26 @@ table.objectsTable td {
 
   .colActions {
     width: 112px;
+  }
+}
+
+/* Tablet: la cuenta dueña necesita más ancho para no partirse en muchas líneas. */
+@media (min-width: 761px) and (max-width: 900px) {
+  .colObject {
+    width: 34%;
+  }
+
+  .colPlace {
+    width: 20%;
+  }
+
+  .colOwner {
+    width: 28%;
+  }
+
+  .place span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -913,6 +932,12 @@ table.objectsTable td {
 
 /* Táctil: botones de filtro, enlace principal y desplegable con al menos 44 px. */
 @media (pointer: coarse) {
+  .rowTitle,
+  .linkButton,
+  .buttonLink {
+    min-height: 44px;
+  }
+
   .primaryLink {
     min-height: 44px;
     display: inline-flex;

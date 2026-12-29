@@ -227,6 +227,14 @@ table.fixedTable td {
   white-space: nowrap;
 }
 
+/* Tabla cuyos textos se leen completos en varias líneas (en táctil no hay `title`). */
+.wrapText .cellTitle,
+.wrapText .cellSub,
+.wrapText .cellText {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .lines {
   margin: 0;
   padding: 0;
@@ -520,6 +528,12 @@ table.fixedTable td {
   min-width: 0;
 }
 
+/* La marca de la sesión actual no se comprime ni parte su texto. */
+.sessionList li > span + span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .sessionList .cellSub {
   white-space: normal;
 }
@@ -737,5 +751,9 @@ table.fixedTable td {
   .segmented button {
     min-height: 44px;
     padding: 10px 12px;
+  }
+
+  .tabs button {
+    min-height: 44px;
   }
 }

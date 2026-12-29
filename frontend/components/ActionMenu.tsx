@@ -15,7 +15,10 @@ export type ActionMenuItem = {
   disabled?: boolean;
 };
 
-type Placement = { top?: number; bottom?: number; right: number };
+type Placement = { top?: number; bottom?: number; left?: number; right?: number };
+
+/** Separación mínima entre el menú y el borde de la ventana. */
+const EDGE = 8;
 
 /**
  * Menú de acciones de una fila.
@@ -57,15 +60,24 @@ export function ActionMenu({
     if (returnFocus) buttonRef.current?.focus();
   }
 
-  // Si no hay espacio debajo del botón, el menú se abre hacia arriba. Se mide antes de pintar.
+  // Si no hay espacio debajo del botón, el menú se abre hacia arriba. Si alineado al borde derecho
+  // del botón se sale por la izquierda, se alinea al borde izquierdo. Se mide antes de pintar.
   useLayoutEffect(() => {
     if (!open || !buttonRef.current || !menuRef.current) return;
     const rect = buttonRef.current.getBoundingClientRect();
     const height = menuRef.current.offsetHeight;
+    const width = menuRef.current.offsetWidth;
     const spaceBelow = window.innerHeight - rect.bottom;
-    if (spaceBelow < height + 8 && rect.top > height + 8) {
-      setPlacement({ bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right });
-    }
+    const above = spaceBelow < height + 8 && rect.top > height + 8;
+    const overflowsLeft = rect.right - width < EDGE;
+    if (!above && !overflowsLeft) return;
+    const maxLeft = document.documentElement.clientWidth - width - EDGE;
+    setPlacement({
+      ...(above ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+      ...(overflowsLeft
+        ? { left: Math.max(EDGE, Math.min(rect.left, maxLeft)) }
+        : { right: window.innerWidth - rect.right }),
+    });
   }, [open]);
 
   useEffect(() => {
@@ -154,6 +166,7 @@ export function ActionMenu({
           ref={menuRef}
           onKeyDown={onMenuKeyDown}
           style={{
+            left: placement.left,
             right: placement.right,
             ...(placement.top !== undefined ? { top: placement.top } : { bottom: placement.bottom }),
           }}
@@ -169,7 +182,9 @@ export function ActionMenu({
                 className={item.danger ? styles.itemDanger : styles.item}
                 disabled={item.disabled}
                 onClick={() => {
-                  close(false);
+                  // El foco vuelve al botón antes de desmontar el menú: así el diálogo que abra
+                  // la acción lo recuerda y se lo devuelve al cerrarse.
+                  close(true);
                   item.onSelect();
                 }}
               >

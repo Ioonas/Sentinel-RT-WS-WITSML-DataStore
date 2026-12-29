@@ -288,17 +288,23 @@ export function DateTimeField({
     document.getElementById(id)?.focus();
   }
 
+  // Escape se escucha en el documento y en captura: el calendario se cierra aunque el foco
+  // haya salido del campo, y corre antes que el diálogo, que respeta `defaultPrevented`.
+  useEffect(() => {
+    if (!open) return;
+    function onEscape(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      close();
+    }
+    document.addEventListener("keydown", onEscape, true);
+    return () => document.removeEventListener("keydown", onEscape, true);
+    // `close` solo depende de `id`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, id]);
+
   return (
-    <div
-      ref={anchor}
-      className={styles.anchor}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.preventDefault();
-          close();
-        }
-      }}
-    >
+    <div ref={anchor} className={styles.anchor}>
       <Field label={label} htmlFor={id}>
         <span className={styles.withAction}>
           <MaskedInput

@@ -105,6 +105,12 @@ p {
   margin: 0;
 }
 
+/* El gris por defecto del navegador no llega a 4.5:1 sobre el fondo oscuro. */
+::placeholder {
+  color: var(--color-text-faint);
+  opacity: 1;
+}
+
 ::selection {
   background: var(--color-accent);
   color: #10161a;

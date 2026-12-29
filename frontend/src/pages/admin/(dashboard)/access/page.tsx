@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Card, Input, PageHeader } from "@/components/ui";
+import { Alert, Button, Card, Input, PageHeader } from "@/components/ui";
 import { Skeleton } from "@/components/Progress";
 import { QueryEmptyRow, Section } from "@/components/dashboard";
 import { type AccessView, type PermissionView, type RoleView } from "@/lib/api";
@@ -26,6 +26,14 @@ export default function AccessPage() {
 
   const error = roles.error ?? permissions.error ?? access.error;
   const allPermissions = (permissions.data ?? []).length;
+  const summary = (access.data ?? []).some((entry) => entry.summary);
+  const searchLabel = summary ? "Buscar por nombre o rol" : "Buscar por nombre, correo o rol";
+
+  function retry() {
+    for (const request of [roles, permissions, access]) {
+      if (request.error) request.reload();
+    }
+  }
 
   const identities = useMemo(() => {
     const text = query.trim().toLowerCase();
@@ -43,7 +51,14 @@ export default function AccessPage() {
         description="Qué permite cada rol y qué puede hacer hoy cada persona y cada cuenta de servicio. Todo lo que no se concede, se niega."
       />
 
-      {error ? <Alert>{error.message}</Alert> : null}
+      {error ? (
+        <Alert>
+          {error.message}{" "}
+          <Button variant="ghost" size="sm" onClick={retry}>
+            Reintentar
+          </Button>
+        </Alert>
+      ) : null}
 
       <section aria-labelledby="roles-title">
         <h2 id="roles-title" className={views.blockTitle}>
@@ -82,12 +97,15 @@ export default function AccessPage() {
       <Card>
         <div className={styles.stack}>
           <div className={views.toolbar}>
-            <h2>Acceso de cada identidad</h2>
+            <div>
+              <h2>Acceso de cada identidad</h2>
+              {summary ? <p className={views.permNone}>Vista resumida: los correos no se muestran con su rol.</p> : null}
+            </div>
             <div className={views.toolbarActions}>
               <Input
                 type="search"
-                aria-label="Buscar por nombre, correo o rol"
-                placeholder="Buscar por nombre, correo o rol…"
+                aria-label={searchLabel}
+                placeholder={`${searchLabel}…`}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -125,7 +143,7 @@ export default function AccessPage() {
                 </thead>
                 <tbody>
                   {identities.length > 0 ? (
-                    identities.map((entry) => {
+                    identities.map((entry, index) => {
                       const lines =
                         entry.kind === "service"
                           ? grantSummary(entry.grants)
@@ -133,7 +151,8 @@ export default function AccessPage() {
                             ? ["Todo"]
                             : entry.permissions.map(permissionLabel);
                       return (
-                        <tr key={`${entry.kind}:${entry.identity}`}>
+                        // En la vista resumida dos personas pueden compartir nombre.
+                        <tr key={`${entry.kind}:${entry.identity}:${index}`}>
                           <td>
                             <span className={views.cellTitle} title={entry.identity}>
                               {entry.identity}
